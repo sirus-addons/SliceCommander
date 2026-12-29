@@ -1,5 +1,5 @@
-## Interface: 40300
-## Author: Tomate
+## Interface: 50400
+## Author: Sirus
 ## Version: 4.40
 ## Title: |cffc14f2cSlice|r|cff40a740Commander|r
 ## Notes: |@Version: 1@|Energy bar, Combo point bar and rogue timer bar.

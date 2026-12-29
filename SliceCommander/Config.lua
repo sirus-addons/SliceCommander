@@ -1,6 +1,7 @@
 local AceConfigDialog = LibStub("AceConfigDialog-3.0")
 local AceConfig = LibStub("AceConfig-3.0")
 local L = LibStub("AceLocale-3.0"):GetLocale("SliceCommander")
+local SC = SliceCommander.runtime
 
 
 function SliceCommander:ArrayPos()
@@ -276,18 +277,17 @@ local SC_OptionsTable_DisplayTimer = {
 			desc = L["Hide Energy bar"],
 			type = "toggle",
 			set = function(info,val)
-				if val then
-					VTimerEnergy:Hide()
-				else
-					VTimerEnergy:Show()
-				end
 				SC.SET.HideEnergy = val
+				if SliceCommander.ready then
+					if val then VTimerEnergy:Hide() else VTimerEnergy:Show() end
+				end
 			end,
 			get = function(info) return SC.SET.HideEnergy end
 		},
 		ShowBG = {--Show Bandit's Guile
 			order = 3,
 			name = L["Show Bandit's Guile"],
+			hidden = not GetSpellInfo(84745),
 			desc = L["Show Bandit's Guile"],
 			type = "toggle",
 			set = function(info,val)
@@ -298,6 +298,7 @@ local SC_OptionsTable_DisplayTimer = {
 		BGSound = {--Bandit's Guile Sound
 			order = 4,
 			name = L["Bandit's Guile Sound"],
+			hidden = not GetSpellInfo(84745),
 			desc = L["Bandit's Guile Sound. It has no effect if Bandit's Guile is not display."],
 			type = "select",
 			values = function()
@@ -340,9 +341,7 @@ local SC_OptionsTable_DisplayTimer = {
 			step = 1,
 			bigStep = 1,
 			set = function(info,val)
-				if val > UnitManaMax("player") then
-					val = UnitManaMax("player")
-				end
+				if SliceCommander.ready then val = math.min(val, SliceCommander:MaxEnergy()) end
 				SC.SET.Energy1 = val
 				SliceCommander:Config_OtherVars()
 			end,
@@ -358,9 +357,7 @@ local SC_OptionsTable_DisplayTimer = {
 			step = 1,
 			bigStep = 1,
 			set = function(info,val)
-				if val > UnitManaMax("player") then
-					val = UnitManaMax("player")
-				end
+				if SliceCommander.ready then val = math.min(val, SliceCommander:MaxEnergy()) end
 				SC.SET.Energy2 = val
 				SliceCommander:Config_OtherVars()
 			end,
@@ -376,9 +373,7 @@ local SC_OptionsTable_DisplayTimer = {
 			step = 1,
 			bigStep = 1,
 			set = function(info,val)
-				if val > UnitManaMax("player") then
-					val = UnitManaMax("player")
-				end
+				if SliceCommander.ready then val = math.min(val, SliceCommander:MaxEnergy()) end
 				SC.SET.Energy3 = val
 				SliceCommander:Config_OtherVars()
 			end,
@@ -397,6 +392,7 @@ local SC_OptionsTable_DisplayTimer = {
 			type = "toggle",
 			set = function(info,val)
 				SC.SET.display.HEALTH = val
+				SliceCommander:PlayerHealth()
 			end,
 			get = function(info) return SC.SET.display.HEALTH end
 		},
@@ -408,6 +404,7 @@ local SC_OptionsTable_DisplayTimer = {
 			values = SliceCommander:ArrayPos(),
 			set = function(info,val)
 				SC.SET.Pos.HEALTH = val
+				SliceCommander.layoutDirty = true
 			end,
 			get = function(info) return SC.SET.Pos.HEALTH end
 		},
@@ -496,6 +493,7 @@ local SC_OptionsTable_DisplayTimer = {
 			values = SliceCommander:ArrayPos(),
 			set = function(info,val)
 				SC.SET.Pos.DP = val
+				SliceCommander.layoutDirty = true
 			end,
 			get = function(info) return SC.SET.Pos.DP end
 		},
@@ -517,6 +515,7 @@ local SC_OptionsTable_DisplayTimer = {
 			values = SliceCommander:ArrayPos(),
 			set = function(info,val)
 				SC.SET.Pos.ENV = val
+				SliceCommander.layoutDirty = true
 			end,
 			get = function(info) return SC.SET.Pos.ENV end
 		},
@@ -527,6 +526,7 @@ local SC_OptionsTable_DisplayTimer = {
 			type = "toggle",
 			set = function(info,val)
 				SC.SET.display.Poison = val
+				SliceCommander:RefreshPoisons()
 			end,
 			get = function(info) return SC.SET.display.Poison end
 		},
@@ -552,6 +552,7 @@ local SC_OptionsTable_DisplayTimer = {
 			type = "toggle",
 			set = function(info,val)
 				SC.SET.display.CP = val
+				if SliceCommander.ready then SliceCommander:SetComboPts() end
 			end,
 			get = function(info) return SC.SET.display.CP end
 		},
@@ -563,6 +564,7 @@ local SC_OptionsTable_DisplayTimer = {
 			values = SliceCommander:ArrayPos(),
 			set = function(info,val)
 				SC.SET.Pos.CP = val
+				SliceCommander.layoutDirty = true
 			end,
 			get = function(info) return SC.SET.Pos.CP end
 		},
@@ -599,17 +601,18 @@ local SC_OptionsTable_DisplayTimer = {
 			values = SliceCommander:ArrayPos(),
 			set = function(info,val)
 				SC.SET.Pos.ToT = val
+				SliceCommander.layoutDirty = true
 			end,
 			get = function(info) return SC.SET.Pos.ToT end
 		},
 		ToTTarget = {
 			order = 107,
 			name = L["Taget name"],
+			disabled = function() return not SliceCommander.ready or InCombatLockdown() end,
 			desc = L["Write a macro which Tricks the target if it is friendly, if not the target of target. Except if a modifier is down the Tricks will target the player name specify here."],
 			type = "input",
 			set = function(info,val)
-				SC.SET.ToTTarget = val
-				SliceCommander:CreateToTMacro()
+				if not SliceCommander:CreateToTMacro(val) then print(L["Macro not updated"]) end
 			end,
 			get = function(info) return SC.SET.ToTTarget end
 		},
@@ -636,6 +639,7 @@ local SC_OptionsTable_DisplayTimer = {
 			values = SliceCommander:ArrayPos(),
 			set = function(info,val)
 				SC.SET.Pos.KS = val
+				SliceCommander.layoutDirty = true
 			end,
 			get = function(info) return SC.SET.Pos.KS end
 		},
@@ -662,6 +666,7 @@ local SC_OptionsTable_DisplayTimer = {
 			values = SliceCommander:ArrayPos(),
 			set = function(info,val)
 				SC.SET.Pos.CS = val
+				SliceCommander.layoutDirty = true
 			end,
 			get = function(info) return SC.SET.Pos.CS end
 		},
@@ -688,6 +693,7 @@ local SC_OptionsTable_DisplayTimer = {
 			values = SliceCommander:ArrayPos(),
 			set = function(info,val)
 				SC.SET.Pos.RUP = val
+				SliceCommander.layoutDirty = true
 			end,
 			get = function(info) return SC.SET.Pos.RUP end
 		},
@@ -714,6 +720,7 @@ local SC_OptionsTable_DisplayTimer = {
 			values = SliceCommander:ArrayPos(),
 			set = function(info,val)
 				SC.SET.Pos.GAR = val
+				SliceCommander.layoutDirty = true
 			end,
 			get = function(info) return SC.SET.Pos.GAR end
 		},
@@ -740,6 +747,7 @@ local SC_OptionsTable_DisplayTimer = {
 			values = SliceCommander:ArrayPos(),
 			set = function(info,val)
 				SC.SET.Pos.SnD = val
+				SliceCommander.layoutDirty = true
 			end,
 			get = function(info) return SC.SET.Pos.SnD end
 		},
@@ -755,6 +763,7 @@ local SC_OptionsTable_DisplayTimer = {
 			type = "toggle",
 			set = function(info,val)
 				SC.SET.display.THREAT = val
+				SliceCommander:RefreshThreat()
 			end,
 			get = function(info) return SC.SET.display.THREAT end
 		},
@@ -766,6 +775,7 @@ local SC_OptionsTable_DisplayTimer = {
 			values = SliceCommander:ArrayPos(),
 			set = function(info,val)
 				SC.SET.Pos.THREAT = val
+				SliceCommander.layoutDirty = true
 			end,
 			get = function(info) return SC.SET.Pos.THREAT end
 		},
@@ -776,6 +786,7 @@ local SC_OptionsTable_DisplayTimer = {
 			type = "toggle",
 			set = function(info,val)
 				SC.SET.ThreatGroupOnly = val
+				SliceCommander:RefreshThreat()
 			end,
 			get = function(info) return SC.SET.ThreatGroupOnly end
 		},
@@ -803,6 +814,7 @@ local SC_OptionsTable_DisplayTimer = {
 			set = function(info,val)
 				SC.SET.Pos.AR = val
 				SC.SET.Pos.ARCD = val
+				SliceCommander.layoutDirty = true
 			end,
 			get = function(info) return SC.SET.Pos.AR end
 		},
@@ -849,6 +861,7 @@ local SC_OptionsTable_DisplayTimer = {
 			values = SliceCommander:ArrayPos(),
 			set = function(info,val)
 				SC.SET.Pos.EA = val
+				SliceCommander.layoutDirty = true
 			end,
 			get = function(info) return SC.SET.Pos.EA end
 		},
@@ -876,6 +889,7 @@ local SC_OptionsTable_DisplayTimer = {
 			set = function(info,val)
 				SC.SET.Pos.FE = val
 				SC.SET.Pos.FECD = val
+				SliceCommander.layoutDirty = true
 			end,
 			get = function(info) return SC.SET.Pos.FE end
 		},
@@ -904,6 +918,7 @@ local SC_OptionsTable_DisplayTimer = {
 			set = function(info,val)
 				SC.SET.Pos.SD = val
 				SC.SET.Pos.SDCD = val
+				SliceCommander.layoutDirty = true
 			end,
 			get = function(info) return SC.SET.Pos.SD end
 		},
@@ -930,6 +945,7 @@ local SC_OptionsTable_DisplayTimer = {
 			values = SliceCommander:ArrayPos(),
 			set = function(info,val)
 				SC.SET.Pos.VAN = val
+				SliceCommander.layoutDirty = true
 			end,
 			get = function(info) return SC.SET.Pos.VAN end
 		},
@@ -956,6 +972,7 @@ local SC_OptionsTable_DisplayTimer = {
 			values = SliceCommander:ArrayPos(),
 			set = function(info,val)
 				SC.SET.Pos.CB = val
+				SliceCommander.layoutDirty = true
 			end,
 			get = function(info) return SC.SET.Pos.CB end
 		},
@@ -1043,14 +1060,7 @@ local SC_OptionsTable = {
 			bigStep = 5,
 			set = function(info,val)
 				SC.SET.Width = val
-				if SC.SET.skin then
-					SliceCommander:ApplySkin(false)
-				end
 				SliceCommander:SetWidth(val)
-				if SC.SET.skin then
-					SliceCommander:ApplySkin(true)
-				end
-
 			end,
 			get = function(info) return SC.SET.Width end,
 			isPercent = false
@@ -1083,7 +1093,6 @@ local SC_OptionsTable = {
 			set = function(info,val)
 				SC.SET.TimerHeight = val
 				SliceCommander:SetTimersHeight(val)
-				SliceCommander:ApplySkin(SC.SET.skin)
 			end,
 			get = function(info) return SC.SET.TimerHeight end,
 			isPercent = false
@@ -1097,7 +1106,7 @@ local SC_OptionsTable = {
 			max = 10,
 			step = 1,
 			bigStep = 1,
-			set = function(info,val) SC.SET.BarMargin = val end,
+			set = function(info,val) SC.SET.BarMargin = val; SliceCommander.layoutDirty = true end,
 			get = function(info) return SC.SET.BarMargin end,
 			isPercent = false
 		},
@@ -1121,22 +1130,6 @@ local SC_OptionsTable = {
 			order = 14,
 			name = L["Enable 35% backstab warning"],
 			type = "header"
-		},
-		checkHealthSpec1 = {--Check health spec1
-			order = 15,
-			name = L["Spec 1"],
-			desc = L["Check health for Spec 1"],
-			type = "toggle",
-			set = function(info,val) SC.SET.checkHealthSpec1 = val end,
-			get = function(info) return SC.SET.checkHealthSpec1 end
-		},
-		checkHealthSpec2 = {--Check health spec2
-			order = 16,
-			name = L["Spec 2"],
-			desc = L["Check health for Spec 2"],
-			type = "toggle",
-			set = function(info,val) SC.SET.checkHealthSpec2 = val end,
-			get = function(info) return SC.SET.checkHealthSpec2 end
 		},
 		HealthUnder = {
 			order = 17,
@@ -1193,7 +1186,6 @@ local SC_OptionsTable = {
 			set = function(info,val)
 				SC.SET.skin = val
 				SliceCommander:ApplySkin(val)
-				SliceCommander:ShowHideBorder(val)
 			end,
 			get = function(info) return SC.SET.skin end
 		},
@@ -1228,6 +1220,36 @@ local SC_OptionsTable = {
 	}
 }
 
+function SliceCommander:UpdateHealthOptions()
+	local count = C_Talent and C_Talent.GetNumTalentGroups and C_Talent.GetNumTalentGroups()
+	if (not count or count < 1) and GetNumTalentGroups then count = GetNumTalentGroups(false, false) end
+	count = math.max(count and count > 0 and count or 2, self:ActiveTalentGroup())
+	local previous = self.healthGroupCount or 0
+	local args = SC_OptionsTable.args
+	for group = 1, count do
+		local key = "checkHealthSpec" .. group
+		if SC.SET[key] == nil then SC.SET[key] = true end
+		if count ~= previous then
+			args[key] = {
+				order = 14 + 3 * group / (count + 1),
+				name = group <= 2 and L["Spec " .. group] or L["Spec 1"]:gsub("1", group, 1),
+				desc = group <= 2 and L["Check health for Spec " .. group] or L["Check health for Spec 1"]:gsub("1", group, 1),
+				type = "toggle",
+				set = function(info, val)
+					SC.SET[key] = not not val
+					self:UNIT_HEALTH(nil, "target")
+				end,
+				get = function() return SC.SET[key] end
+			}
+		end
+	end
+	for group = count + 1, previous do args["checkHealthSpec" .. group] = nil end
+	self.healthGroupCount = count
+	if self.optionsFrame and count ~= previous then
+		LibStub("AceConfigRegistry-3.0"):NotifyChange("SliceCommander")
+	end
+end
+
 function SliceCommander:ChangeVolume(val)
 	SetCVar("Sound_SFXVolume",val)
 end
@@ -1237,21 +1259,58 @@ function SliceCommander:GetVolume()
 end
 
 function SliceCommander:OnInitialize()
-	local _, englishClass = UnitClass("player")
-	if englishClass == "ROGUE" then
-		SliceCommander:RegisterEvent("PLAYER_REGEN_DISABLED")
-		SliceCommander:RegisterEvent("PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED")
-		SliceCommander:RegisterEvent("UNIT_COMBO_POINTS")
-		SliceCommander:RegisterEvent("PLAYER_TARGET_CHANGED")
-		SliceCommander:RegisterEvent("UNIT_HEALTH")
-		SliceCommander:RegisterEvent("PLAYER_LOGIN")
-		SliceCommander:RegisterEvent("COMBAT_LOG_EVENT_UNFILTERED")
-		SliceCommander:RegisterEvent("UNIT_SPELLCAST_START")
-		SliceCommander:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED","UNIT_SPELLCAST_START")
-	else
-		SliceCommander:OnDisable()
-		return 0
+	if type(_G.SC) ~= "table" then _G.SC = {} end
+	SC.SET = _G.SC.SET
+	self:TestValueOptions()
+	for _, key in ipairs({"BARS", "OTHER", "Spark", "BarFont1", "BarFont2", "FontIcon", "Backdrop", "V", "LastEnergy", "curCombo", "soundRup", "soundSnd", "RUP_AlertPending", "SND_AlertPending", "tNow", "lag"}) do
+		_G.SC[key] = nil
 	end
+	self:InitConfigurationTable()
+end
+
+function SliceCommander:OnEnable()
+	if select(2, UnitClass("player")) ~= "ROGUE" then return end
+	if not self.created then
+		self:InitBarArray()
+		self:InitOtherArray()
+		self:InitFont()
+		self:InitConstantValue()
+		self:CreateCore()
+		self:InitBar()
+		self:InitIcon()
+		self:InitPoisonBar()
+		self.created = true
+	end
+	self.ready = true
+	self:RegisterEvent("PLAYER_ENTERING_WORLD", "Refresh")
+	self:RegisterEvent("ACTIVE_TALENT_GROUP_CHANGED", "Refresh")
+	self:RegisterEvent("PLAYER_TALENT_UPDATE", "Refresh")
+	if SliceCommanderFrame.RegisterCustomEvent then
+		SliceCommanderFrame:SetScript("OnEvent", function(_, event)
+			if self.ready and event == "PLAYER_TALENT_UPDATE_EX" then self:Refresh() end
+		end)
+		SliceCommanderFrame:RegisterCustomEvent("PLAYER_TALENT_UPDATE_EX")
+	end
+	self:RegisterEvent("DISPLAY_SIZE_CHANGED", "UpdateScale")
+	self:RegisterEvent("UI_SCALE_CHANGED", "UpdateScale")
+	self:RegisterEvent("PLAYER_REGEN_DISABLED", "RefreshHealth")
+	self:RegisterEvent("PLAYER_REGEN_ENABLED", "RefreshHealth")
+	self:RegisterEvent("UNIT_COMBO_POINTS")
+	self:RegisterEvent("UNIT_POWER")
+	self:RegisterEvent("UNIT_MAXPOWER", "UNIT_POWER")
+	self:RegisterEvent("PLAYER_TARGET_CHANGED")
+	self:RegisterEvent("UNIT_HEALTH")
+	self:RegisterEvent("UNIT_MAXHEALTH", "UNIT_HEALTH")
+	self:RegisterEvent("UNIT_AURA")
+	self:RegisterEvent("COMBAT_LOG_EVENT_UNFILTERED")
+	self:RegisterEvent("UNIT_SPELLCAST_START")
+	self:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED", "UNIT_SPELLCAST_START")
+	self:RegisterEvent("SPELL_UPDATE_COOLDOWN")
+	self:RegisterEvent("GROUP_ROSTER_UPDATE", "RefreshThreat")
+	self:RegisterEvent("UNIT_THREAT_SITUATION_UPDATE", "RefreshThreat")
+	self:RegisterEvent("PLAYER_EQUIPMENT_CHANGED", "RefreshPoisons")
+	SliceCommanderFrame:Show()
+	self:ApplyConf()
 end
 
 function SliceCommander:InitConfigurationTable()
@@ -1260,6 +1319,8 @@ function SliceCommander:InitConfigurationTable()
 	AceConfig:RegisterOptionsTable("SliceCommander_Sound", SC_OptionsTable_Sound)
 
 	local SetDefaultOpttion = AceConfigDialog:AddToBlizOptions("SliceCommander","SliceCommander")
+	self.optionsFrame = SetDefaultOpttion
+	self.optionsFrame:HookScript("OnShow", function() self:UpdateHealthOptions() end)
 	SetDefaultOpttion.default = function() SliceCommander:ResetOptions() end
 
 	SetDefaultOpttion = AceConfigDialog:AddToBlizOptions("SliceCommander_DisplayTimer",L["Display settings"],"SliceCommander")
@@ -1316,22 +1377,23 @@ function SliceCommander:InitBar()
 	SliceCommander:DisableIcon(SC.BARS['HEALTH']['obj'], 100)
 end
 
+function SliceCommander:UpdateScale()
+	local width, height = GetPhysicalScreenSize()
+	if not width or width <= 0 then width = GetScreenWidth() end
+	if not height or height <= 0 then height = GetScreenHeight() end
+	SC.V.pxW = UIParent:GetWidth() / math.max(1, width) / SC.SET.eyefinity
+	SC.V.pxH = UIParent:GetHeight() / math.max(1, height)
+	if self.ready then self:ApplyConf() end
+end
+
 function SliceCommander:InitConstantValue()
-  	local height, width
-	height = tonumber(string.match(GetCVar("gxResolution"), "%d+x(%d+)"))
-	width = tonumber(string.match(GetCVar("gxResolution"), "(%d+)x+%d"))
-	width = width*SC.SET.eyefinity--eyefinity is wired
-	SC.LastEnergy = UnitMana('player')
+	SC.LastEnergy = UnitPower("player", SPELL_POWER_ENERGY)
 	SC.curCombo = 0
 	SC.soundRup = {'RUP_Alert', 'RUP_Alert', 'RUP_Alert'}--Initialise sounds array
 	SC.soundSnd = {'Tick1', 'Tick2', 'Tick3' }
-	SC.RUP_AlertPending = 3
-	SC.SND_AlertPending = 3
 	SC.V = {
 		['bColor'] = {.1,.1,.1},
 		['wColor'] = {.6,.6,.6},
-		['pxH'] = UIParent:GetHeight() / height,
-		['pxW'] = UIParent:GetWidth() / width,
 		['CP'] = {
 			[1] = {.33, .63, .33},
 			[2] = {.46, .63, .35},
@@ -1342,6 +1404,7 @@ function SliceCommander:InitConstantValue()
 		  	[7] = {.50, .50, .50},
 		},
 	}
+	self:UpdateScale()
 	SC.Backdrop = {
 		bgFile="Interface\\AddOns\\SliceCommander\\Images\\solid.tga",
 		edgeFile="",
@@ -1351,86 +1414,46 @@ function SliceCommander:InitConstantValue()
 	SC.Spark = {}
 end
 
-function SliceCommander:PLAYER_LOGIN()
-	SliceCommander:TestValueOptions()
-	SliceCommander:InitConfigurationTable()
-	SliceCommander:InitFont()
-	SliceCommander:InitConstantValue()
-	SliceCommander:CreateCore()
-	SliceCommander:InitBar()
-	SliceCommander:InitIcon()
-	SliceCommander:InitPoisonBar()
-	SliceCommander:ApplyConf()
-	collectgarbage()
-	UpdateAddOnMemoryUsage()
-  	print('|cffc14f2cSlice|r|cff40a740Commander|r v'..GetAddOnMetadata("SliceCommander", "Version")..' ('..L["memory use"]..':'..floor(GetAddOnMemoryUsage("SliceCommander"))..' kb)')
-end
-
 function SliceCommander:ResetOptions()
 	SC.SET = nil
-	SliceCommander:TestValueOptions()
-	if SC.BARS['SnD']['obj'] ~= 0 then
-		SliceCommander:ApplyConf()
-		LibStub("AceConfigRegistry-3.0"):NotifyChange("SliceCommander")
+	self:TestValueOptions()
+	if self.ready then
+		self:UpdateScale()
+	end
+	for _, name in ipairs({"SliceCommander", "SliceCommander_DisplayTimer", "SliceCommander_Sound"}) do
+		LibStub("AceConfigRegistry-3.0"):NotifyChange(name)
 	end
 end
 
 function SliceCommander:ShowHideBorder(visible)
-	if visible then
-		for i,v in pairs(VTimerEnergy.border) do
-			v:Show()
-		end
-		for i,v in pairs(SC.BARS) do
-			if i ~= "CP" then
-				for j,w in pairs(v['obj'].border) do
-					w:Show()
-				end
-				if i ~= "THREAT" and i ~= "HEALTH" then
-					for j,w in pairs(v['obj'].iconBorder) do
-						w:Show()
-					end
-				end
-			end
-		end
-		for i,v in pairs(SC.BARS['CP']['obj'].combos) do
-			for j,w in pairs(v.border) do
-				  w:Show()
-			end
-		end
-	else
-		for i,v in pairs(VTimerEnergy.border) do
-			v:Hide()
-		end
-		for i,v in pairs(SC.BARS) do
-			if i ~= "CP" then
-				for j,w in pairs(v['obj'].border) do
-					w:Hide()
-				end
-				if i ~= "THREAT" and i ~= "CP" and i ~= "HEALTH" then
-					for j,w in pairs(v['obj'].iconBorder) do
-						w:Hide()
-					end
-				end
-			end
-			for i,v in pairs(SC.BARS['CP']['obj'].combos) do
-				for j,w in pairs(v.border) do
-					  w:Hide()
-				end
-			end
+	local function show(border)
+		for _, frame in ipairs(border) do
+			if visible then frame:Show() else frame:Hide() end
 		end
 	end
+	show(VTimerEnergy.border)
+	for key, bar in pairs(SC.BARS) do
+		if key == "CP" then
+			for _, combo in ipairs(bar.obj.combos) do show(combo.border) end
+		else
+			show(bar.obj.border)
+			if key ~= "THREAT" and key ~= "HEALTH" then show(bar.obj.iconBorder) end
+		end
+	end
+	for _, key in ipairs({"BF", "HEALTH"}) do show(SC.OTHER[key].obj.border) end
 end
 
 function SliceCommander:ApplyConf()
-	SliceCommander:LockCkecked(SC.SET.IsLocked)
-	SliceCommander:SetTimersHeight(SC.SET.TimerHeight)
-	SliceCommander:SetWidth(SC.SET.Width)
-	SliceCommander:SetEnergyHeight(SC.SET.EnergyHeight)
-	SliceCommander:Config_RetextureBars(SliceCommander:BarTexture())
-	SliceCommander:FrameOpacity(SC.SET.FrameOpacity)
-	SliceCommander:SetPoisonTransparency(SC.SET.EnergyTrans)
-	SliceCommander:ApplySkin(SC.SET.skin)
-	SliceCommander:ShowHideBorder(SC.SET.skin)
+	if not self.ready then return end
+	self:RestorePosition()
+	self:LockCkecked(SC.SET.IsLocked)
+	self:SetTimersHeight(SC.SET.TimerHeight)
+	self:SetEnergyHeight(SC.SET.EnergyHeight)
+	self:Config_RetextureBars(self:BarTexture())
+	self:FrameOpacity(SC.SET.FrameOpacity)
+	self:ShowHideBorder(SC.SET.skin)
+	if SC.SET.HideEnergy then VTimerEnergy:Hide() else VTimerEnergy:Show() end
+	self:Refresh()
 end
 
 function SliceCommander:ConfigSoundMenuInit(WhichMenu)
@@ -1442,26 +1465,28 @@ function SliceCommander:ConfigSoundMenuInit(WhichMenu)
 end
 
 function SliceCommander:Config_OtherVars()
-	SC.Spark[1]:SetPoint("TOPLEFT", VTimerEnergy, "TOPLEFT", ((SC.SET.Energy1 / UnitManaMax("player") * SC.SET.Width)-1)*SC.V.pxW, 0)
-	SC.Spark[2]:SetPoint("TOPLEFT", VTimerEnergy, "TOPLEFT", ((SC.SET.Energy2 / UnitManaMax("player") * SC.SET.Width)-1)*SC.V.pxW, 0)
-	SC.Spark[3]:SetPoint("TOPLEFT", VTimerEnergy, "TOPLEFT", ((SC.SET.Energy3 / UnitManaMax("player") * SC.SET.Width)-1)*SC.V.pxW, 0)
-end
-
-function SliceCommander:LockCkecked(checked)
-	if checked then
-		SliceCommander:SetPoisonTransparency(SC.SET.FrameOpacity)
-		SliceCommanderFrame:SetAlpha(0)
-		SliceCommanderFrame:EnableMouse(false)
-		SC.SET.IsLocked = true
-	else
-		SliceCommander:SetPoisonTransparency(100)
-		SliceCommanderFrame:SetAlpha(.5)
-		SliceCommanderFrame:EnableMouse(true)
-		SC.SET.IsLocked = false
+	if not self.ready then return end
+	local maximum = self:MaxEnergy()
+	for i = 1, 3 do
+		local spark, value = SC.Spark[i], SC.SET["Energy" .. i]
+		spark:ClearAllPoints()
+		spark:SetPoint("TOPLEFT", VTimerEnergy, "TOPLEFT", ((value / maximum * SC.SET.Width) - 1) * SC.V.pxW, 0)
+		if value > 0 and value <= maximum then spark:Show() else spark:Hide() end
 	end
 end
 
+function SliceCommander:LockCkecked(checked)
+	if self.ready and self.moving then self:MoveStop() end
+	SC.SET.IsLocked = checked
+	if not self.ready then return end
+	SliceCommanderFrame:SetAlpha(checked and 0 or .5)
+	SliceCommanderFrame:EnableMouse(not checked)
+	self:SetPoisonTransparency(checked and SC.SET.FrameOpacity or 100)
+end
+
 function SliceCommander:Config_RetextureBars(texture)
+	if not self.ready then return end
+	for _, key in ipairs({"MH", "OH", "AS"}) do SC.OTHER[key].obj:SetStatusBarTexture(texture) end
 	VTimerEnergy:SetStatusBarTexture(texture)
 	for i,v in pairs(SC.BARS) do
 		if v['expire'] ~= nil and i ~= 'CP' then
@@ -1475,56 +1500,43 @@ function SliceCommander:Config_RetextureBars(texture)
 end
 
 function SliceCommander:SetWidth(w)
-	local h = SC.BARS['RUP']['obj'].iconBackground:GetHeight()/SC.V.pxH
-	for i,v in pairs(SC.BARS) do
-		if v['expire'] ~= nil and i ~= 'THREAT' and i ~= 'CP' and i ~= "HEALTH" then
-			local difW = (w-h-1) - v['obj']:GetWidth()/SC.V.pxW
-			v['obj']:SetWidth((w-h-1)*SC.V.pxW)
-			for y,w in pairs(v['obj'].border) do
-				w:SetWidth(w:GetWidth()+difW*SC.V.pxW)
+	if not self.ready then return end
+	local px = SC.V.pxW
+	local gap = SC.SET.skin and 6 or 2
+	local width = w * px
+	VTimerEnergy:SetWidth(width)
+	self:SetSizeBorder(VTimerEnergy, VTimerEnergy.border)
+	for _, key in ipairs({"MH", "OH", "AS"}) do SC.OTHER[key].obj:SetWidth(width) end
+	for key, bar in pairs(SC.BARS) do
+		local frame = bar.obj
+		if key == "CP" then
+			frame:SetWidth(width)
+			local spacing = (SC.SET.skin and 7 or 1) * px
+			local size = (width - spacing * 4) / 5
+			for i, combo in ipairs(frame.combos) do
+				combo:ClearAllPoints()
+				combo:SetPoint("TOPLEFT", frame, "TOPLEFT", (i - 1) * (size + spacing), 0)
+				combo:SetWidth(size)
+				self:SetSizeBorder(combo, combo.border)
 			end
+		else
+			if key == "THREAT" or key == "HEALTH" then
+				frame:SetWidth(width)
+			else
+				frame.iconBackground:ClearAllPoints()
+				frame.iconBackground:SetPoint("RIGHT", frame, "LEFT", -gap * px, 0)
+				frame:SetWidth(math.max(px, width - frame.icon:GetWidth() - (gap + 1) * px))
+			end
+			self:SetSizeBorder(frame, frame.border)
 		end
 	end
-	local difW = h-VTimerEnergy:GetWidth()/SC.V.pxW
-	for i,v in pairs(VTimerEnergy.border) do
-		v:SetWidth(v:GetWidth()+difW*SC.V.pxW)
-	end
-	VTimerEnergy:SetWidth(w*SC.V.pxW)
-	SC.OTHER['MH']['obj']:SetWidth(w*SC.V.pxW)
-	SC.OTHER['OH']['obj']:SetWidth(w*SC.V.pxW)
-	SC.OTHER['AS']['obj']:SetWidth(w*SC.V.pxW)
-
-	SC.BARS['CP']['obj']:SetWidth(w*SC.V.pxW)
-	--[[for i,v in pairs(SC.BARS['CP']['obj'].border) do
-		v:SetWidth(v:GetWidth()+difW*SC.V.pxW)
-	end]]
-
-	SC.BARS['THREAT']['obj']:SetWidth(w*SC.V.pxW)
-	for i,v in pairs(SC.BARS['THREAT']['obj'].border) do
-		v:SetWidth(v:GetWidth()+difW*SC.V.pxW)
-	end
-
-	SC.BARS['HEALTH']['obj']:SetWidth(w*SC.V.pxW)
-	for i,v in pairs(SC.BARS['HEALTH']['obj'].border) do
-		v:SetWidth(v:GetWidth()+difW*SC.V.pxW)
-	end
-
-	local cx = 0
-	local pxBorder = 7
-	local widthCP = (((w-(pxBorder*4))/5))*SC.V.pxW
-	for i = 1, 5 do
-		SC.BARS['CP']['obj'].combos[i]:ClearAllPoints()
-		SC.BARS['CP']['obj'].combos[i]:SetPoint("TOPLEFT", SC.BARS['CP']['obj'], "TOPLEFT", cx, 0)
-		SC.BARS['CP']['obj'].combos[i]:SetPoint("BOTTOMRIGHT", SC.BARS['CP']['obj'], "BOTTOMLEFT", cx + widthCP , 0)
-		SC.BARS['CP']['obj'].combos[i]:SetWidth(widthCP)
-		cx = cx + widthCP + pxBorder*SC.V.pxW
-	end
-	SliceCommander:Config_OtherVars()
+	self:Config_OtherVars()
+	self.layoutDirty = true
 end
 
 function SliceCommander:SetSizeBorder(frame, border)
 	local k = 6
-	for i,v in pairs(border) do
+	for i,v in ipairs(border) do
 		v:SetHeight(frame:GetHeight()+k*SC.V.pxH)
 		v:SetWidth(frame:GetWidth()+k*SC.V.pxW)
 		k = k-2
@@ -1532,23 +1544,39 @@ function SliceCommander:SetSizeBorder(frame, border)
 end
 
 function SliceCommander:SetEnergyHeight(h)
-	SliceCommanderFrame:SetWidth(h*SC.V.pxW)
-	SliceCommanderFrame:SetHeight(h*SC.V.pxH)
-	VTimerEnergy:SetHeight(h*SC.V.pxH)
-	VTimerEnergyTxt:SetHeight(h*SC.V.pxH)
-	SliceCommander_Combo:SetHeight(h*SC.V.pxH)
-	SC.Spark[1]:SetHeight(h*SC.V.pxH)
-	SC.Spark[2]:SetHeight(h*SC.V.pxH)
-	SC.Spark[3]:SetHeight(h*SC.V.pxH)
+	if not self.ready then return end
+	self.layoutDirty = true
+	local x, y = SC.V.pxW, SC.V.pxH
+	local size = math.max(1, math.min(17, h - 2) * y)
+	SliceCommanderFrame:SetSize(h * x, h * y)
+	VTimerEnergy:SetHeight(h * y)
+	VTimerEnergyTxt:SetSize(49 * x, h * y)
+	VTimerEnergyTxt:SetPoint("RIGHT", VTimerEnergy, "RIGHT", -5 * x, 0)
+	SliceCommander_Combo:SetSize(20 * x, h * y)
+	SliceCommander_Combo:SetPoint("TOPLEFT", VTimerEnergy, "TOPLEFT", 5 * x, 0)
+	SC.EnergyFont:SetFont(self.fontPath, size)
+	SC.ComboFont:SetFont(self.fontPath, size)
+	for _, spark in ipairs(SC.Spark) do spark:SetSize(5 * x, h * y) end
+	for _, key in ipairs({"MH", "OH", "AS"}) do SC.OTHER[key].obj:SetHeight(2 * y) end
+	SC.OTHER.MH.obj:SetPoint("BOTTOMLEFT", VTimerEnergy, "TOPLEFT", 0, -3 * y)
+	SC.OTHER.OH.obj:SetPoint("TOPLEFT", VTimerEnergy, "BOTTOMLEFT", 0, 3 * y)
+	for i, key in ipairs({"BF", "HEALTH"}) do
+		local icon = SC.OTHER[key].obj
+		icon:SetPoint("RIGHT", VTimerEnergy, "RIGHT", -(24 + i * 26) * x, 0)
+		icon:SetSize(20 * x, 20 * y)
+		self:SetSizeBorder(icon, icon.border)
+	end
 	SliceCommander:SetSizeBorder(VTimerEnergy, VTimerEnergy.border)
 	SliceCommander:PlayerHealth()
 end
 
 function SliceCommander:SetTimersHeight(h)
+	if not self.ready then return end
 	for i,v in pairs(SC.BARS) do
 		if v['expire'] ~= nil and i ~= 'CP' then
 			v['obj']:SetHeight(h*SC.V.pxH)
-			v['obj'].text:SetHeight(h*SC.V.pxH)
+			v.obj.text:SetSize(120 * SC.V.pxW, h * SC.V.pxH)
+			v.obj.text:SetPoint("TOPRIGHT", v.obj, "TOPRIGHT", -5 * SC.V.pxW, 0)
 			v['obj'].text2:SetHeight(h*SC.V.pxH)
 			v['obj'].icon:SetHeight(h*SC.V.pxH)
 			v['obj'].icon:SetWidth(h*SC.V.pxW)
@@ -1562,11 +1590,10 @@ function SliceCommander:SetTimersHeight(h)
 		end
 	end
 
-	for i = 1, 3 do
-		SC.BARS['GAR']['tick']['obj'][i]:SetHeight(h*SC.V.pxH)
-	end
-	for i = 1, 3 do
-		SC.BARS['RUP']['tick']['obj'][i]:SetHeight(h*SC.V.pxH)
+	for _, key in ipairs({"GAR", "RUP"}) do
+		for _, marker in ipairs(SC.BARS[key].tick.obj) do
+			marker:SetSize(SC.V.pxW, h * SC.V.pxH)
+		end
 	end
 	SC.BARS['CP']['obj']:SetHeight(h*SC.V.pxH)
 	SC.BARS['CP']['obj'].comboText:SetHeight(h*SC.V.pxH)
@@ -1574,12 +1601,14 @@ function SliceCommander:SetTimersHeight(h)
 		SC.BARS['CP']['obj'].combos[i]:SetHeight(h*SC.V.pxH)
 	end
 
-	SC.BarFont1:SetFont("Interface\\AddOns\\SliceCommander\\Fonts\\FRIZQT__.TTF", (h-2)*SC.V.pxH)
-	SC.BarFont2:SetFont("Interface\\AddOns\\SliceCommander\\Fonts\\FRIZQT__.TTF", (h-2)*SC.V.pxH)
+	local size = math.max(1, (h - 2) * SC.V.pxH)
+	SC.BarFont1:SetFont(self.fontPath, size)
+	SC.BarFont2:SetFont(self.fontPath, size)
 	SliceCommander:SetWidth(SC.SET.Width)
 end
 
 function SliceCommander:FrameOpacity(opValue)
+	if not self.ready then return end
 	SliceCommander:SetPoisonTransparency(opValue)
 
 	for i,v in pairs(SC.BARS) do
@@ -1593,12 +1622,10 @@ function SliceCommander:FrameOpacity(opValue)
 end
 
 function SliceCommander:TestValueOptions()
-	if SC == nil then
-		SC = {}
-	end
-	if SC.SET == nil or SC.SET.display == nil or SC.SET.Pos == nil then
-		SC.SET = { display = {}, Pos = {} }
-	end
+	if type(SC.SET) ~= "table" then SC.SET = {} end
+	if type(SC.SET.display) ~= "table" then SC.SET.display = {} end
+	if type(SC.SET.Pos) ~= "table" then SC.SET.Pos = {} end
+	_G.SC.SET = SC.SET
 	if SC.SET.ARSound == nil then
 		SC.SET.ARSound = 'Mario'
 	end
@@ -1716,12 +1743,7 @@ function SliceCommander:TestValueOptions()
 	if SC.SET.PoisonTransparencyShow == nil then
 		SC.SET.PoisonTransparencyShow = true
 	end
-	if SC.SET.checkHealthSpec1 == nil then
-		SC.SET.checkHealthSpec1 = true
-	end
-	if SC.SET.checkHealthSpec2 == nil then
-		SC.SET.checkHealthSpec2 = true
-	end
+	self:UpdateHealthOptions()
 	if SC.SET.ThreatGroupOnly == nil then
 		SC.SET.ThreatGroupOnly = true
 	end
@@ -1864,10 +1886,10 @@ function SliceCommander:TestValueOptions()
 		SC.SET.ARMarioMod = false
 	end
 	if SC.SET.kickEnable == nil then
-		SC.SET.kickEnable = true
+		SC.SET.kickEnable = false
 	end
 	if SC.SET.kickMessage == nil then
-		SC.SET.kickMessage = "Kick successful"
+		SC.SET.kickMessage = L["Kick successful"]
 	end
 	if SC.SET.point == nil then
 		SC.SET.point = "TOP"
@@ -1905,8 +1927,13 @@ function SliceCommander:TestValueOptions()
 	if SC.SET.colorCP == nil then
 		SC.SET.colorCP = false
 	end
-	SliceCommander:InitBarArray()
-	SliceCommander:InitOtherArray()
+	SC.SET.eyefinity = tonumber(SC.SET.eyefinity) or 1
+	if not (SC.SET.eyefinity > 0 and SC.SET.eyefinity < math.huge) then SC.SET.eyefinity = 1 end
+	if type(SC.SET.relativeTo) ~= "string" then SC.SET.relativeTo = "UIParent" end
+	for _, key in ipairs({"EnergyHeight", "TimerHeight", "Width", "FrameOpacity", "EnergyTrans", "Energy1", "Energy2", "Energy3", "BarMargin"}) do
+		local option = SC_OptionsTable.args[key] or SC_OptionsTable_DisplayTimer.args[key]
+		SC.SET[key] = math.max(option.min, math.min(option.max, tonumber(SC.SET[key]) or option.min))
+	end
 end
 
 
