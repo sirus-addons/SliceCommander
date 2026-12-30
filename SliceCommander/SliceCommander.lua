@@ -1,27 +1,41 @@
 ﻿SliceCommander = LibStub("AceAddon-3.0"):NewAddon("SliceCommander", "AceEvent-3.0")
 local L = LibStub("AceLocale-3.0"):GetLocale("SliceCommander")
+local SC = {}
+SliceCommander.runtime = SC
+
+SliceCommander.fontPath = GetLocale() == "ruRU" and STANDARD_TEXT_FONT or "Interface\\AddOns\\SliceCommander\\Fonts\\FRIZQT__.ttf"
+local points = {TOPLEFT=true, TOP=true, TOPRIGHT=true, LEFT=true, CENTER=true, RIGHT=true, BOTTOMLEFT=true, BOTTOM=true, BOTTOMRIGHT=true}
+
+function SliceCommander:RestorePosition()
+	local cfg = SC.SET
+	local anchor = _G[cfg.relativeTo]
+	if type(anchor) ~= "table" or not anchor.GetCenter or anchor == SliceCommanderFrame or anchor == VTimerEnergy then
+		anchor = UIParent
+	end
+	SliceCommanderFrame:ClearAllPoints()
+	SliceCommanderFrame:SetPoint(points[cfg.point] and cfg.point or "TOP", anchor,
+		points[cfg.relativePoint] and cfg.relativePoint or "TOP", tonumber(cfg.xOfs) or 0, tonumber(cfg.yOfs) or -300)
+end
 
 function SliceCommander:MoveStart()
-	if SC.SET.IsLocked == false then
+	if not SC.SET.IsLocked and not InCombatLockdown() then
 		SliceCommanderFrame:StartMoving()
+		self.moving = true
 	end
 end
 
 function SliceCommander:MoveStop()
-	if SC.SET.IsLocked == false then
-		SliceCommanderFrame:StopMovingOrSizing()
-		SliceCommanderFrame:SetUserPlaced(false)
-		SC.SET.point, SC.SET.relativeTo, SC.SET.relativePoint, SC.SET.xOfs, SC.SET.yOfs = SliceCommanderFrame:GetPoint()
-	end
+	if not self.moving then return end
+	self.moving = nil
+	SliceCommanderFrame:StopMovingOrSizing()
+	SliceCommanderFrame:SetUserPlaced(false)
+	local point, relative, relativePoint, x, y = SliceCommanderFrame:GetPoint()
+	SC.SET.point, SC.SET.relativePoint, SC.SET.xOfs, SC.SET.yOfs = point, relativePoint, x, y
+	SC.SET.relativeTo = relative and relative:GetName() or "UIParent"
 end
 
 function SliceCommander:BarTexture()
-	if SC.SET.BarTexture then
-		return SliceCommander_BarTextures[SC.SET.BarTexture]
-	else
-		return "Interface\\AddOns\\SliceCommander\\Images\\Smooth.tga"
-	end
-
+	return SliceCommander_BarTextures[SC.SET.BarTexture] or SliceCommander_BarTextures.Smooth
 end
 
 function SliceCommander:SoundTest(name)
@@ -31,123 +45,142 @@ function SliceCommander:SoundTest(name)
 end
 
 function SliceCommander:Sound(saved)
-	if isCombat()==1 then
-		if SC.SET[saved] then
-			if SliceCommander_Sounds[SC.SET[saved]] ~= "" and SliceCommander_Sounds[SC.SET[saved]] ~= nil then
-				PlaySoundFile(SliceCommander_Sounds[SC.SET[saved]])
-			end
-		end
+	if not self.silent and (not SC.SET.SoundCombat or UnitAffectingCombat("player")) then
+		self:SoundTest(SC.SET[saved])
 	end
+end
+
+local anchors = {}
+local function byPosition(a, b)
+	local left, right = tonumber(SC.SET.Pos[a]) or 0, tonumber(SC.SET.Pos[b]) or 0
+	if left == right then return a < b end
+	return math.abs(left) < math.abs(right) or (math.abs(left) == math.abs(right) and left < right)
 end
 
 function SliceCommander:ChangeAnchor()
-	local offSetSize, LastAnchorNeg, LastAnchorNeg, AnchorFromNeg, AnchorToNeg, LastAnchorPos, AnchorFromPos, AnchorToPos
-	offSetSize = SC.SET.BarMargin*SC.V.pxH -- other good values, -1, -2
-	LastAnchorNeg = VTimerEnergy
-	AnchorFromNeg = "BOTTOMRIGHT"
-	AnchorToNeg = "TOPRIGHT"
-	LastAnchorPos = VTimerEnergy
-	AnchorFromPos = "TOPRIGHT"
-	AnchorToPos = "BOTTOMRIGHT"
-	for i = 1, 20 do
-		for j,v in pairs(SC.BARS) do
-			if SC.SET.Pos[j] == i and v['expire'] ~= 0 then
-				v['obj']:ClearAllPoints()
-				v['obj']:SetPoint(AnchorFromPos, LastAnchorPos, AnchorToPos, 0, offSetSize*-1)
-				LastAnchorPos = v['obj']
-			end
-			if SC.SET.Pos[j] == i*-1 and v['expire'] ~= 0 then
-				v['obj']:ClearAllPoints()
-				v['obj']:SetPoint(AnchorFromNeg, LastAnchorNeg, AnchorToNeg, 0, offSetSize)
-				LastAnchorNeg = v['obj']
-			end
-		end
+	if not self.ready then return end
+	self.layoutDirty = false
+	wipe(anchors)
+	for key, bar in pairs(SC.BARS) do
+		if bar.obj:IsShown() then anchors[#anchors + 1] = key end
 	end
-end
-
-function isCombat()
-	if SC.SET.SoundCombat==true then
-		if UnitAffectingCombat("player")==1 then
-			return 1
+	table.sort(anchors, byPosition)
+	local top, bottom = VTimerEnergy, VTimerEnergy
+	local margin = SC.SET.BarMargin * SC.V.pxH
+	for _, key in ipairs(anchors) do
+		local frame = SC.BARS[key].obj
+		frame:ClearAllPoints()
+		if (tonumber(SC.SET.Pos[key]) or 0) < 0 then
+			frame:SetPoint("BOTTOMRIGHT", top, "TOPRIGHT", 0, margin)
+			top = frame
 		else
-			return 0
-		end
-	else
-		return 1
-	end
-end
-
-function SliceCommander:COMBAT_LOG_EVENT_UNFILTERED(_, event, _, sourceName)
-	if event == "SPELL_INTERRUPT" and sourceName == UnitName("player") and SC.SET.kickEnable == true then
-		SendChatMessage(SC.SET.kickMessage ,"SAY")
-	end
-end
-
-function SliceCommander:UNIT_COMBO_POINTS(eventName, unit)
-	if unit == "player" then
-		SC.BARS['CP']['target'] = UnitGUID("target")
-		SliceCommander:TestDPCP()
-		SliceCommander:SetComboPts()
-		SliceCommander:ChangeAnchor()
-	end
-end
-
-function SliceCommander:PLAYER_TARGET_CHANGED(eventName, arg1)
-	SC.OTHER['HEALTH']['obj']:Hide()
-	SliceCommander:TestDPCP()
-	SliceCommander:SetComboPts()
-	SliceCommander:ChangeAnchor()
-end
-
-function SliceCommander:UNIT_SPELLCAST_START(eventName, unit, spell, rank)
-	if unit == "player" and SC.SET.displayGCD then
-		local start, dur = GetSpellCooldown(spell, rank)
-		if dur and dur > 0 and dur <= 1.5 then
-			SC.OTHER['AS']['expire'] = start+dur
-			SC.OTHER['AS']['obj']:SetMinMaxValues(0, dur)
-			SC.OTHER['AS']['obj']:Show()
+			frame:SetPoint("TOPRIGHT", bottom, "BOTTOMRIGHT", 0, -margin)
+			bottom = frame
 		end
 	end
+end
+
+local kickName = GetSpellInfo(1766)
+function SliceCommander:COMBAT_LOG_EVENT_UNFILTERED(event, timestamp, subevent, hideCaster, source, sourceName, sourceFlags, sourceRaidFlags, target, targetName, targetFlags, targetRaidFlags, spellID, spellName)
+	if subevent ~= "SPELL_INTERRUPT" or not SC.SET.kickEnable or not source or source ~= UnitGUID("player") then return end
+	if spellID ~= 1766 and (not kickName or spellName ~= kickName) then return end
+	local message = SC.SET.kickMessage
+	if type(message) == "string" and #message <= 255 and message:find("%S") and not message:find("[\r\n]") then
+		SendChatMessage(message, "SAY")
+	end
+end
+
+function SliceCommander:UNIT_COMBO_POINTS(event, unit)
+	if not unit or unit == "player" then self:SetComboPts() end
+end
+
+function SliceCommander:UNIT_POWER(event, unit, power)
+	if unit ~= "player" then return end
+	if power == "COMBO_POINTS" then self:SetComboPts() end
+	if power == "ENERGY" or power == SPELL_POWER_ENERGY or not power then self:Energy() end
+end
+
+function SliceCommander:PLAYER_TARGET_CHANGED()
+	for _, bar in pairs(SC.BARS) do
+		if bar.type == 2 then
+			bar.observed = nil
+			self:HideBar(bar)
+		end
+	end
+	SC.OTHER.HEALTH.obj:Hide()
+	self.targetDirty, self.threatDirty, self.newTarget = true, true, true
+	self:SetComboPts()
+	self:UNIT_HEALTH(nil, "target")
+end
+
+function SliceCommander:CheckGCD(spell)
+	local bar = SC.OTHER.AS
+	if not SC.SET.displayGCD then
+		bar.expire = nil
+		bar.obj:Hide()
+		return
+	end
+	local start, duration = GetSpellCooldown(61304)
+	if spell and (not duration or duration <= 0 or duration > 1.5) then
+		start, duration = GetSpellCooldown(spell)
+	end
+	if start and duration and duration > 0 and duration <= 1.5 and start + duration > GetTime() then
+		bar.expire = start + duration
+		bar.obj:SetMinMaxValues(0, duration)
+		bar.obj:Show()
+		self:GCD()
+	end
+end
+
+function SliceCommander:UNIT_SPELLCAST_START(event, unit, spell, rank, castID, spellID)
+	if unit == "player" then self:CheckGCD(tonumber(spellID) or spell) end
+end
+
+function SliceCommander:SPELL_UPDATE_COOLDOWN()
+	self.cooldownDirty = true
+	self:CheckGCD()
 end
 
 function SliceCommander:SetComboPts()
-	local points = GetComboPoints("player")
-	if points == 0 then
-		if UnitGUID("target") ~= SC.BARS['CP']['target'] then
-			return
-		end
+	local bar = SC.BARS.CP
+	local target = UnitGUID("target")
+	local count = target and GetComboPoints("player", "target") or 0
+	count = math.max(0, math.min(5, count or 0))
+	local visible = count > 0 and SC.SET.display.CP
+	local value = visible and count or 0
+	if bar.expire ~= value then self.layoutDirty = true end
+	bar.target, bar.expire = target, value
+	SliceCommander_Combo:SetText(count > 0 and count or "")
+	bar.obj.comboText:SetText(visible and value or "")
+	for i, combo in ipairs(bar.obj.combos) do
+		if i <= value then combo:Show() else combo:Hide() end
 	end
-
-	SliceCommander_Combo:SetText("")
-	SC.BARS['CP']['obj'].comboText:SetText("")
-	for i = 1, 5 do
-		SC.BARS['CP']['obj'].combos[i]:Hide()
-	end
-	SC.BARS['CP']['obj']:Hide()
-	SC.BARS['CP']['expire'] = 0
-
-	if points ~= 0 then
-		SliceCommander_Combo:SetText(points)
-		if SC.SET.display.CP == true then
-			SC.BARS['CP']['expire'] = points
-			SC.BARS['CP']['obj'].comboText:SetText(points)
-			for i = 1, points do
-				SC.BARS['CP']['obj'].combos[i]:Show()
-			end
-			SC.BARS['CP']['obj']:Show()
-			if points < 3 then
-				SC.BarFont2:SetShadowColor(0,0,0, 1)
-				SC.BarFont2:SetTextColor(213/255,200/255,184/255,1)
-			else
-				SC.BarFont2:SetShadowColor(0,0,0, 0)
-				SC.BarFont2:SetTextColor(0,0,0, 1)
-			end
+	if visible then
+		bar.obj:Show()
+		if value < 3 then
+			SC.BarFont2:SetShadowColor(0, 0, 0, 1)
+			SC.BarFont2:SetTextColor(213/255, 200/255, 184/255, 1)
+		else
+			SC.BarFont2:SetShadowColor(0, 0, 0, 0)
+			SC.BarFont2:SetTextColor(0, 0, 0, 1)
 		end
+	else
+		bar.obj:Hide()
 	end
 end
 
 function SliceCommander:OnDisable()
-	SliceCommander:UnregisterAllEvents()
+	self:UnregisterAllEvents()
+	if not self.ready then return end
+	if SliceCommanderFrame.UnregisterCustomEvent then
+		SliceCommanderFrame:UnregisterCustomEvent("PLAYER_TALENT_UPDATE_EX")
+	end
+	self:MoveStop()
+	self.ready = false
+	SliceCommanderFrame:Hide()
+	VTimerEnergy:Hide()
+	for _, bar in pairs(SC.BARS) do bar.obj:Hide() end
+	for _, bar in pairs(SC.OTHER) do bar.obj:Hide() end
 end
 
 function SliceCommander:NewFrame(color)
@@ -187,6 +220,7 @@ function SliceCommander:NewFrame(color)
 	f:SetStatusBarColor(unpack(color))
 	f.border = SliceCommander:tukSkin(f, false)
 	f.iconBorder = SliceCommander:tukSkin(f, f.icon)
+	f:Hide()
 
 	return f
 
@@ -255,12 +289,12 @@ function SliceCommander:CreateMoveFrame()
 	SliceCommanderFrame:SetMovable(true)
 	SliceCommanderFrame:SetWidth(28*SC.V.pxW)
 	SliceCommanderFrame:SetHeight(28*SC.V.pxH)
-	SliceCommanderFrame:SetPoint(SC.SET.point, SC.SET.relativeTo, SC.SET.relativePoint, SC.SET.xOfs, SC.SET.yOfs)
+	self:RestorePosition()
 	SliceCommanderFrame:SetBackdrop(SC.Backdrop)
 	SliceCommanderFrame:SetBackdropColor(0.7,0.2,0.2,1)
-	SliceCommanderFrame:SetScript("OnMouseDown",function () SliceCommander:MoveStart() end)
+	SliceCommanderFrame:SetScript("OnMouseDown", function(_, button) if button == "LeftButton" then self:MoveStart() end end)
 	SliceCommanderFrame:SetScript("OnMouseUp",function () SliceCommander:MoveStop() end)
-	SliceCommanderFrame:SetScript("OnUpdate",function () SliceCommander:OnUpdate() end)
+	SliceCommanderFrame:SetScript("OnUpdate", function(_, elapsed) self:OnUpdate(elapsed) end)
 end
 
 function SliceCommander:CreateEnergyFrame()
@@ -269,7 +303,7 @@ function SliceCommander:CreateEnergyFrame()
 	VTimerEnergy:SetMinMaxValues(0,100)
 	VTimerEnergy:SetPoint('TOPLEFT', SliceCommanderFrame, 'TOPRIGHT', 0, 0)
 	VTimerEnergy:SetFrameLevel(1)
-	VTimerEnergy:SetMinMaxValues(0,UnitManaMax("player"))
+	VTimerEnergy:SetMinMaxValues(0, self:MaxEnergy())
 	VTimerEnergy:SetBackdrop(SC.Backdrop)
 	VTimerEnergy:SetBackdropBorderColor(unpack(SC.V.wColor))
 	VTimerEnergy:SetBackdropColor(unpack(SC.V.bColor))
@@ -284,24 +318,26 @@ function SliceCommander:CreateEnergyFrame()
 		VTimerEnergy:Show()
 	end
 
-	VTimerEnergy:CreateFontString('VTimerEnergyTxt', 'OVERLAY', GameFontWhite)
+	VTimerEnergy:CreateFontString('VTimerEnergyTxt', 'OVERLAY', 'GameFontWhite')
 	VTimerEnergyTxt:SetJustifyH("RIGHT")
 	VTimerEnergyTxt:SetSize(49*SC.V.pxW,20*SC.V.pxH)
 	VTimerEnergyTxt:SetPoint('RIGHT', VTimerEnergy, 'RIGHT', -5*SC.V.pxW, 0)
-	VTimerEnergyTxt:SetFontObject(SliceCommander:NewFont("VTimerFont", 17, 0.7, 1, 1, 1))
+	SC.EnergyFont = SliceCommander:NewFont("VTimerFont", 17, 0.7, 1, 1, 1)
+	VTimerEnergyTxt:SetFontObject(SC.EnergyFont)
 end
 
 function SliceCommander:CreateComboText()
-	VTimerEnergy:CreateFontString('SliceCommander_Combo', 'OVERLAY', GameFontWhite)
+	VTimerEnergy:CreateFontString('SliceCommander_Combo', 'OVERLAY', 'GameFontWhite')
 	SliceCommander_Combo:SetJustifyH("LEFT")
 	SliceCommander_Combo:SetSize(20*SC.V.pxW,20*SC.V.pxH)
 	SliceCommander_Combo:SetPoint('TOPLEFT', VTimerEnergy, 'TOPLEFT', 5*SC.V.pxW, 0)
-	SliceCommander_Combo:SetFontObject(SliceCommander:NewFont("VTimerFont1O", 17, 0.2, 0, 0, 0))
+	SC.ComboFont = SliceCommander:NewFont("VTimerFont1O", 17, 0.2, 0, 0, 0)
+	SliceCommander_Combo:SetFontObject(SC.ComboFont)
 end
 
 function SliceCommander:CreateSpark()
 	for i = 1, 3 do
-		SC.Spark[i] = VTimerEnergy:CreateTexture(nil, 'OVERLAY', GameFontWhite)
+		SC.Spark[i] = VTimerEnergy:CreateTexture(nil, 'OVERLAY')
 		SC.Spark[i]:SetTexture("Interface\\CastingBar\\UI-CastingBar-Spark")
 		SC.Spark[i]:SetBlendMode('ADD')
 		SC.Spark[i]:SetSize(5*SC.V.pxW,20*SC.V.pxH)
@@ -317,7 +353,7 @@ end
 
 function SliceCommander:NewTickArray(BAR)
 	for i = 1, 3 do
-		BAR['tick']['obj'][i] = BAR['obj']:CreateTexture(nil, 'OVERLAY', GameFontWhite)
+		BAR['tick']['obj'][i] = BAR['obj']:CreateTexture(nil, 'OVERLAY')
 		BAR['tick']['obj'][i]:SetTexture('Interface\\AddOns\\SliceCommander\\Images\\solid.tga')
 		BAR['tick']['obj'][i]:SetWidth(1*SC.V.pxW)
 		BAR['tick']['obj'][i]:SetVertexColor(226/255, 226/255, 226/255, 0.75)
@@ -325,15 +361,13 @@ function SliceCommander:NewTickArray(BAR)
 end
 
 function SliceCommander:NewIcon(icon, name)
-	local f = CreateFrame("Frame" ,name ,VTimerEnergy)
-	f:SetPoint("RIGHT", VTimerEnergy, "RIGHT", -50*SC.V.pxW, 0)
+	local f = CreateFrame("Frame", nil, VTimerEnergy)
 	f:SetFrameStrata("HIGH")
 	f:SetFrameLevel(1)
 	f:SetSize(20*SC.V.pxW, 20*SC.V.pxH)
 	f:Hide()
 	local fIcon = f:CreateTexture(nil, "OVERLAY")
-	fIcon:SetSize(20*SC.V.pxW, 20*SC.V.pxH)
-	fIcon:SetPoint("RIGHT", f, "RIGHT", 0, 0)
+	fIcon:SetAllPoints(f)
 	fIcon:SetAlpha(1)
 	fIcon:SetTexCoord(.08, .92, .08, .92)
 	fIcon:SetTexture(icon)
@@ -347,8 +381,7 @@ function SliceCommander:NewIcon(icon, name)
 	f.overlay = CreateFrame('Frame', nil, f)
 	f.overlay:SetFrameStrata("HIGH")
 	f.overlay:SetFrameLevel(2)
-	f.overlay:SetSize(20*SC.V.pxW, 20*SC.V.pxH)
-	f.overlay:SetPoint('CENTER', f:GetName(), 'CENTER', 0, 0)
+	f.overlay:SetAllPoints(f)
 	f.overlay:SetBackdrop({
 		bgFile="Interface\\AddOns\\SliceCommander\\Images\\solid.tga",
 		edgeFile="",
@@ -358,7 +391,7 @@ function SliceCommander:NewIcon(icon, name)
 	f.overlay:SetBackdropColor(0,0,0,.3)
 	f.overlay:Hide()
 
-	f.iconTxt = f.overlay:CreateFontString(nil, 'OVERLAY', GameFontWhite)
+	f.iconTxt = f.overlay:CreateFontString(nil, 'OVERLAY')
 	f.iconTxt:SetJustifyH("CENTER")
 	f.iconTxt:SetJustifyV("MIDDLE")
 	f.iconTxt:SetSize(20*SC.V.pxW, 15*SC.V.pxH)
@@ -372,7 +405,10 @@ end
 
 function SliceCommander:NewFont(name, FontSize, aShadow, rColor, gColor, bColor)
 	local f = CreateFont(name)
-	f:SetFont("Interface\\AddOns\\SliceCommander\\Fonts\\FRIZQT__.TTF", FontSize)
+	if not f:SetFont(self.fontPath, FontSize) then
+		self.fontPath = STANDARD_TEXT_FONT
+		f:SetFont(self.fontPath, FontSize)
+	end
 	f:SetShadowColor(0, 0, 0, aShadow)
 	f:SetTextColor(rColor, gColor, bColor, 1)
 	f:SetShadowOffset(0.8, -0.8)
@@ -381,37 +417,9 @@ function SliceCommander:NewFont(name, FontSize, aShadow, rColor, gColor, bColor)
 end
 
 function SliceCommander:ApplySkin(isApply)
-	if isApply then
-		for i,v in pairs(SC.BARS) do
-			if i ~= 'CP' then
-				if i ~= 'THREAT' and i ~= 'HEALTH' then
-					v['obj'].iconBackground:ClearAllPoints()
-					v['obj'].iconBackground:SetPoint("RIGHT", v['obj'], "LEFT", -6*SC.V.pxW, 0)
-					v['obj']:SetWidth(v['obj']:GetWidth()-4*SC.V.pxW)
-				end
-				SliceCommander:SetSizeBorder(v['obj'], v['obj'].border)
-			end
-		end
-		for i,v in pairs(SC.BARS['CP']['obj'].combos) do
-			SliceCommander:SetSizeBorder(v, v.border)
-		end
-		SliceCommander:SetSizeBorder(VTimerEnergy, VTimerEnergy.border)
-	else
-		for i,v in pairs(SC.BARS) do
-			if i ~= 'CP' then
-				if i ~= 'THREAT' and i ~= 'HEALTH' then
-					v['obj'].iconBackground:ClearAllPoints()
-					v['obj'].iconBackground:SetPoint("RIGHT", v['obj'], "LEFT", -2*SC.V.pxW, 0)
-					v['obj']:SetWidth(v['obj']:GetWidth()+4*SC.V.pxW)
-				end
-				SliceCommander:SetSizeBorder(v['obj'], v['obj'].border)
-			end
-		end
-		for i,v in pairs(SC.BARS['CP']['obj'].combos) do
-			SliceCommander:SetSizeBorder(v, v.border)
-		end
-		SliceCommander:SetSizeBorder(VTimerEnergy, VTimerEnergy.border)
-	end
+	if not self.ready then return end
+	self:SetWidth(SC.SET.Width)
+	self:ShowHideBorder(isApply)
 end
 
 function SliceCommander:CreateTextureSkin(frame, w, h, color, level, texture)
@@ -445,217 +453,136 @@ function SliceCommander:tukSkin(frame, texture)
 	}
 end
 
-function SliceCommander:AbilityCDBar(BAR, display)
-	if display ~= true then
-		if BAR['obj']:IsVisible() then
-			SliceCommander:HideBar(BAR)
+local buffs, debuffs = {}, {}
+local function scanAuras(unit, filter, cache)
+	wipe(cache)
+	if not UnitExists(unit) then return end
+	for i = 1, 40 do
+		local name, _, icon, count, _, duration, expires, caster, _, _, id = UnitAura(unit, i, filter)
+		if not name then break end
+		if not caster or caster == "player" or UnitIsUnit(caster, "player") then
+			local aura = {icon = icon, count = count or 0, duration = duration or 0, expires = expires or 0}
+			cache[name] = aura
+			if id then cache[id] = aura end
 		end
-		return
 	end
-
-	local start, duration, enabled = GetSpellCooldown(BAR['name'])
-	if start == nil or duration == nil or enabled == nil then--not in this spec
-		if BAR['obj']:IsVisible()then--if you respect when a cd is enabled
-			BAR['expire'] = 0
-			SliceCommander:HideBar(BAR)
-		end
-		return
-	end
-	if start ~= 0 and duration > 2 and not BAR['obj']:IsVisible() and enabled == 1 then
-		SliceCommander:EnableBar(BAR, duration, BAR['name'].." (CD)", (start+duration))
-		return
-	end
-	if start == 0 and BAR['obj']:IsVisible()then
-		BAR['expire'] = 0
-		SliceCommander:HideBar(BAR)
-		return
-	end
-	if start == 0 or duration < 2 or enabled ~= 1 then
-		return
-	end
-	BAR['expire'] = (start+duration)
-	local x
-	if BAR['expire'] > 0 and SC.tNow < BAR['expire'] then
-		x = BAR['expire'] - SC.tNow
-	else
-		x = 0
-	end
-	BAR['obj']:SetValue(x)
-	BAR['obj'].text:SetText(string.format("%0.1f", x))
 end
 
-function SliceCommander:EnableBar(BAR, duration, text, expire)
-	BAR['expire'] = expire
-	if SC.SET.FullTimer == true then
-		BAR['obj']:SetMinMaxValues(0, duration)
-	else
-		BAR['obj']:SetMinMaxValues(0, 6.0)
-	end
-	if SC.SET.SpellText == true then
-		BAR['obj'].text2:SetText(string.format("%s", text))
-	else
-		BAR['obj'].text2:SetText("")
-	end
-	BAR['obj']:Show()
-	SliceCommander:ChangeAnchor()
+function SliceCommander:UNIT_AURA(event, unit)
+	if unit == "player" then self.playerDirty = true end
+	if unit == "target" then self.targetDirty = true end
 end
 
-function SliceCommander:HideBar(BAR)
-	BAR['obj'].text:SetText("")
-	BAR['expire'] = 0
-	SliceCommander:ChangeAnchor()
-	BAR['obj']:Hide()
+function SliceCommander:EnableBar(bar, duration, text, expire)
+	local frame = bar.obj
+	bar.expire = expire
+	local maximum = SC.SET.FullTimer and duration or 6
+	if bar.maximum ~= maximum then
+		bar.maximum = maximum
+		frame:SetMinMaxValues(0, maximum)
+	end
+	local label = SC.SET.SpellText and text or ""
+	if bar.label ~= label then
+		bar.label = label
+		frame.text2:SetText(label)
+	end
+	if not frame:IsShown() then
+		frame:Show()
+		self.layoutDirty = true
+	end
+	local left = expire - SC.tNow
+	frame:SetValue(left)
+	frame.text:SetFormattedText("%.1f", left)
 end
 
-function SliceCommander:UpdateBar(BAR, display, soundTable, AlertPending, tick, soundTest)
-	local expire, icon, duration, unitCaster, x, _, maxValue, widthSeconde, possible, value, timeLeftOnLast, spellId
-	if display ~= true then
-		SliceCommander:HideBar(BAR)
+function SliceCommander:HideBar(bar)
+	bar.expire = 0
+	if not bar.obj:IsShown() then return end
+	bar.obj.text:SetText("")
+	bar.obj:Hide()
+	self.layoutDirty = true
+end
+
+function SliceCommander:AbilityCDBar(bar, display)
+	if not display or not bar.name then
+		bar.cdEnd, bar.checked = nil, nil
+		self:HideBar(bar)
 		return
 	end
-
-	local last = BAR['expire']
-	if BAR['type'] == 1 then
-		_, _, icon, _, _, duration, BAR['expire'], unitCaster = UnitAura("player", BAR['name'], nil, "PLAYER")
+	if self.cooldownDirty or not bar.checked then
+		local start, duration, enabled = GetSpellCooldown(bar.name)
+		bar.checked = true
+		if start and duration and start > 0 and duration > 2 and (enabled == 1 or enabled == true) then
+			bar.cdEnd, bar.cdLength = start + duration, duration
+		else
+			bar.cdEnd = nil
+		end
+	end
+	if bar.cdEnd and bar.cdEnd > SC.tNow then
+		self:EnableBar(bar, bar.cdLength, bar.name .. " (CD)", bar.cdEnd)
 	else
-		_, _, icon, _, _, duration, BAR['expire'], unitCaster = UnitDebuff("target", BAR['name'], nil, "PLAYER")
+		self:HideBar(bar)
 	end
+end
 
-	if unitCaster ~= "player" and unitCaster ~= nil then
-		BAR['expire'] = last
-	end
-
-	if BAR['expire'] == nil then
-		BAR['expire'] = 0
-	end
-	if SC.tNow == nil then
-		SC.tNow = GetTime()
-	end
-	if BAR['expire'] > 0 and SC.tNow < BAR['expire'] then
-		x = BAR['expire'] - SC.tNow
-	else
-		x = 0
-	end
-	if x > 0 then
-		if BAR['obj']:IsVisible() ~= 1 then
-			if soundTable ~= nil and AlertPending == nil  then
-				SliceCommander:Sound(soundTable)
-			end
-			BAR['obj'].icon:SetTexture(icon)
-			SliceCommander:EnableBar(BAR, duration, BAR['name'], BAR['expire'])
+local function updateTicks(bar, remaining)
+	local step = bar.tick.value
+	local nextTick = remaining % step
+	if nextTick == 0 then nextTick = step end
+	for _, marker in ipairs(bar.tick.obj) do
+		if nextTick <= remaining and nextTick <= bar.maximum then
+			marker:ClearAllPoints()
+			marker:SetPoint("LEFT", bar.obj, "LEFT", bar.obj:GetWidth() * nextTick / bar.maximum, 0)
+			marker:Show()
+		else
+			marker:Hide()
 		end
-		BAR['obj']:SetValue(x)
-		BAR['obj'].text:SetText(string.format("%0.1f", x))
-		if tick ~= false then
-			_, maxValue = BAR['obj']:GetMinMaxValues()
-			widthSeconde = (BAR['obj']:GetWidth())/maxValue
-			possible = 0
-			value = (x % tick)
-			if value == 0 then
-				value = tick
-			end
-			for i = 1,3 do
-				if value > x or value > maxValue then
-					BAR['tick']['obj'][i]:Hide()
-				else
-					BAR['tick']['obj'][i]:Show()
-					BAR['tick']['obj'][i]:SetPoint("LEFT", BAR['obj'], "LEFT", widthSeconde*value, 0)
-					value = value+tick
-				end
-			end
-		end
+		nextTick = nextTick + step
+	end
+end
 
-		if soundTest == 1 and BAR['expire'] > last then
-			if last == 0 and BAR['expire'] > 0 then
-				SliceCommander:Sound("Applied")
+function SliceCommander:UpdateBar(key, alerts)
+	local bar = SC.BARS[key]
+	local previous = bar.observed or 0
+	local aura = (bar.type == 1 and buffs or debuffs)[bar.name]
+	if key == "DP" then aura = aura or debuffs[2818] end
+	if key == "EA" then aura = aura or debuffs[SC_SPELL_SA] end
+	local prefix = key == "RUP" and "RUP_" or ""
+	bar.observed = aura and aura.expires > SC.tNow and aura.expires or nil
+	if not SC.SET.display[key] or not bar.observed then
+		if alerts and SC.SET.display[key] and bar.obj:IsShown() then
+			self:Sound(prefix .. (UnitAffectingCombat("player") and "Fail" or "Expire"))
+		end
+		self:HideBar(bar)
+		bar.pending = 3
+		return
+	end
+	local left = aura.expires - SC.tNow
+	if aura.expires > previous + 0.01 then
+		bar.pending = 3
+		if alerts and not (self.newTarget and bar.type == 2 and aura.duration - left > .5) then
+			if previous <= SC.tNow then
+				self:Sound(prefix .. "Applied")
 			else
-				timeLeftOnLast = last - GetTime()
-				if timeLeftOnLast <= 1 then
-					SliceCommander:Sound("Apply1")
-				else
-					if timeLeftOnLast <= 2 then
-						SliceCommander:Sound("Apply2")
-					else
-						SliceCommander:Sound("Apply3")
-					end
-				end
+				local stage = math.max(1, math.min(3, math.ceil(previous - GetTime())))
+				self:Sound((key == "RUP" and "RUP_Refresh" or "Apply") .. stage)
 			end
-		elseif soundTest == 2 and BAR['expire'] > last then
-			if last == 0 and BAR['expire'] > 0 then
-				SliceCommander:Sound("RUP_Applied")
-			else
-				timeLeftOnLast = last - GetTime()
-				if timeLeftOnLast <= 1 then
-					SliceCommander:Sound("RUP_Refresh1")
-				else
-					if timeLeftOnLast <= 2 then
-						SliceCommander:Sound("RUP_Refresh2")
-					else
-						SliceCommander:Sound("RUP_Refresh3")
-					end
-				end
-			end
-		elseif soundTest == 3 and BAR['expire'] > last then
-			if SC.SET.ARMarioMod then
-				if duration > 16 then
-					SliceCommander:Sound('ARSound_Glyphed')
-				else
-					SliceCommander:Sound('ARSound')
-				end
-			end
-			BAR['cd'] = true
-			BAR['obj']:SetStatusBarColor(226/255, 130/255, 90/255)
-		end
-	else
-		if BAR['obj']:IsVisible() then
-			if soundTest == 1 then
-				if UnitAffectingCombat("player") then
-					SliceCommander:Sound("Fail")
-				else
-					SliceCommander:Sound("Expire")
-				end
-			elseif soundTest == 2 then
-				if UnitAffectingCombat("player") then
-					SliceCommander:Sound("RUP_Fail")
-				else
-					SliceCommander:Sound("RUP_Expire")
-				end
-			end
-
-			if tick ~= false then
-				for i = 1,3 do
-					BAR['tick']['expire'][i] = 0
-				end
-			end
-			SliceCommander:HideBar(BAR)
+		elseif key == "AR" and SC.SET.ARMarioMod then
+			self:Sound(aura.duration > 16 and "ARSound_Glyphed" or "ARSound")
 		end
 	end
-	if AlertPending ~= nil then
-		if x > 0 then
-			if x <= 3 then
-				if AlertPending == 3 then
-					SliceCommander:Sound(soundTable[3])
-					AlertPending = 2
-				else
-					if x <= 2 then
-						if AlertPending == 2 then
-							SliceCommander:Sound(soundTable[2])
-							AlertPending = 1
-						else
-							if x <= 1 then
-								if AlertPending == 1 then
-									SliceCommander:Sound(soundTable[1])
-									AlertPending = 0
-								end
-							end
-						end
-					end
-				end
-			else
-				AlertPending = 3
-			end
+	if bar.icon ~= aura.icon then
+		bar.icon = aura.icon
+		bar.obj.icon:SetTexture(aura.icon)
+	end
+	self:EnableBar(bar, math.max(left, aura.duration), bar.name or "", aura.expires)
+	if bar.tick then updateTicks(bar, left) end
+	if alerts and left <= 3 then
+		local stage = math.ceil(left)
+		if stage <= (bar.pending or 3) then
+			self:Sound(alerts[stage])
+			bar.pending = stage - 1
 		end
-		return AlertPending
 	end
 end
 
@@ -686,299 +613,303 @@ function SliceCommander:CPColor(name, count, isMine)
 	end
 end
 
+local function poisonTime(aura)
+	if aura then return math.max(0, aura.expires - GetTime()) * 1000 end
+	return 0
+end
+
+local function updatePoison(bar, remaining)
+	bar:SetValue(remaining)
+	if remaining > 0 then bar:Show() else bar:Hide() end
+end
+
+local function enchantTimes(...)
+	local main, mainTime = ...
+	local off, offTime = select(select("#", ...) >= 8 and 5 or 4, ...)
+	return main and tonumber(mainTime) or 0, off and tonumber(offTime) or 0
+end
+
 function SliceCommander:PoisonBar()
-	if SC.SET.display.Poison == true then
-		local _, mainHandExpiration, _, _, offHandExpiration = GetWeaponEnchantInfo()
-		if mainHandExpiration ~= nil then
-			SC.OTHER['MH']['obj']:SetValue(mainHandExpiration)
-			SC.OTHER['MH']['obj']:Show()
-		else
-			SC.OTHER['MH']['obj']:Hide()
-		end
-		if offHandExpiration ~= nil then
-			SC.OTHER['OH']['obj']:SetValue(offHandExpiration)
-			SC.OTHER['OH']['obj']:Show()
-		else
-			SC.OTHER['OH']['obj']:Hide()
+	local mh, oh = 0, 0
+	if SC.SET.display.Poison then
+		mh, oh = enchantTimes(GetWeaponEnchantInfo())
+		if mh <= 0 then mh = poisonTime(buffs[2823] or buffs[13218] or buffs[8679]) end
+		if oh <= 0 then oh = poisonTime(buffs[3408] or buffs[5761]) end
+	end
+	updatePoison(SC.OTHER.MH.obj, mh)
+	updatePoison(SC.OTHER.OH.obj, oh)
+	self.hasPoison = mh > 0 or oh > 0
+end
+
+local function tricksMacro(target)
+	return "/cast [mod:alt,@" .. target .. ",help,nodead][help,nodead][@targettarget,help,nodead] " .. SC_SPELL_TOT
+end
+
+function SliceCommander:CreateToTMacro(target)
+	if not self.ready or InCombatLockdown() or not SC_SPELL_TOT then return end
+	target = strtrim(target or "")
+	if #target > 80 or not target:match("^[%a\128-\255][%w\128-\255%-]*$") then return end
+	local index = GetMacroIndexByName("SliceCommander_ToT")
+	if not index or index == 0 then index = GetMacroIndexByName("SC_ToT") end
+	local body = tricksMacro(target)
+	if index and index > 0 then
+		local previous = SC.SET.ToTTarget or ""
+		local legacy = "/cast [@" .. previous .. ",modifier:alt] [help] [@targettarget, help][@none,@=" .. previous .. "] " .. SC_SPELL_TOT
+		local current = GetMacroBody(index)
+		if current ~= tricksMacro(previous) and current ~= legacy then return end
+		index = EditMacro(index, nil, nil, body) or index
+	else
+		local _, used = GetNumMacros()
+		if used >= (MAX_CHARACTER_MACROS or 30) then return end
+		index = CreateMacro("SC_ToT", "INV_MISC_QUESTIONMARK", body, true)
+	end
+	if index and GetMacroBody(index) == body then
+		SC.SET.ToTTarget = target
+		print(L["Macro update"])
+		return true
+	end
+end
+
+function SliceCommander:ActiveTalentGroup()
+	local group = C_Talent and C_Talent.GetActiveTalentGroup and C_Talent.GetActiveTalentGroup()
+	if (not group or group < 1) and GetActiveTalentGroup then group = GetActiveTalentGroup(false, false) end
+	return group and group > 0 and group or 1
+end
+
+function SliceCommander:UNIT_HEALTH(event, unit)
+	if not self.ready then return end
+	if not unit or unit == "player" then self:PlayerHealth() end
+	if unit and unit ~= "target" then return end
+	local icon = SC.OTHER.HEALTH.obj
+	local group = self:ActiveTalentGroup()
+	local health, maximum = UnitHealth("target") or 0, UnitHealthMax("target") or 0
+	if SC.SET["checkHealthSpec" .. group] ~= false and health > 0 and maximum > 0 and health <= maximum * .35
+		and UnitCanAttack("player", "target") then
+		if not icon:IsShown() then
+			self:Sound("HealthUnder")
+			icon:Show()
 		end
 	else
-		SC.OTHER['MH']['obj']:Hide()
-		SC.OTHER['OH']['obj']:Hide()
+		icon:Hide()
 	end
 end
 
-function SliceCommander:CreateToTMacro()
-	if not UnitAffectingCombat("player") then
-		DeleteMacro("SliceCommander_ToT")
-		CreateMacro("SliceCommander_ToT", 1, "/cast [@"..SC.SET.ToTTarget..",modifier:alt] [help] [@targettarget, help][@none,@="..SC.SET.ToTTarget.."] "..SC_SPELL_TOT, 1, 1)
-	end
-end
-
-function SliceCommander:UNIT_HEALTH()
-	if (GetActiveTalentGroup(false,false) == 1 and SC.SET.checkHealthSpec1)
-		or (GetActiveTalentGroup(false,false) == 2 and SC.SET.checkHealthSpec2) then
-		local HP, maxHP, pourcentHP
-		HP = UnitHealth("target")
-		maxHP = UnitHealthMax("target")
-		if HP ~= 0 and maxHP ~= 0 and not UnitIsFriend("player","target")then
-			pourcentHP = (HP / maxHP) * 100
-			if pourcentHP <= 35 then
-				if not SC.OTHER['HEALTH']['obj']:IsVisible() then
-					SliceCommander:Sound("HealthUnder")
-					SC.OTHER['HEALTH']['obj']:Show()
-				end
-			else
-				if SC.OTHER['HEALTH']['obj']:IsVisible() then
-					SC.OTHER['HEALTH']['obj']:Hide()
-				end
-			end
-		else
-			if SC.OTHER['HEALTH']['obj']:IsVisible() then
-				SC.OTHER['HEALTH']['obj']:Hide()
-			end
-		end
-	end
-	SliceCommander:PlayerHealth()
+function SliceCommander:RefreshHealth()
+	if self.moving then self:MoveStop() end
+	self:UNIT_HEALTH()
+	self:Energy()
+	self:RefreshThreat()
 end
 
 function SliceCommander:PlayerHealth()
-	if SC.SET.display.HEALTH then
-		local HP, maxHP, pourcentHP, hexCol, rCol, gCol, bCol, healthText
-		HP = UnitHealth("player")
-		maxHP = UnitHealthMax("player")
-		if maxHP ~= 0 then
-			pourcentHP = (HP / maxHP) * 100
-		else
-			pourcentHP = 0
-		end
-		if maxHP == nil then
-			maxHP = 0
-		end
-		if HP == nil then
-			HP = 0
-		end
-
-		if SC.BARS['HEALTH']['expire'] > 35 and pourcentHP < 35 then
-			SliceCommander:Sound("LowHealthUnder")
-		elseif SC.BARS['HEALTH']['expire'] > 50 and pourcentHP < 50 then
-			SliceCommander:Sound("MidHealthUnder")
-		end
-		hexCol = (100-pourcentHP)*(255/100)
-		rCol = hexCol
-		gCol = 255-hexCol
-		if rCol > 210 then
-			rCol = 210
-		end
-		if rCol < 50 then
-			rCol = 50
-		end
-		if gCol > 210 then
-			gCol = 210
-		end
-		if gCol < 50 then
-			gCol = 50
-		end
-		bCol = 50
-
-		if SC.SET.healthHideCombat and not UnitAffectingCombat("player") then
-			if SC.BARS['HEALTH']['obj']:IsVisible() then
-				SC.BARS['HEALTH']['obj']:Hide()
-			end
-			SC.BARS['HEALTH']['expire'] = 0
-		else
-			if not SC.BARS['HEALTH']['obj']:IsVisible() then
-				SC.BARS['HEALTH']['obj']:Show()
-			end
-			SC.BARS['HEALTH']['expire'] = pourcentHP
-		end
-		SC.BARS['HEALTH']['obj']:SetValue(pourcentHP)
-		if SC.SET.healthValue then
-			healthText = HP
-		else
-			healthText = string.format("%0.1f", pourcentHP)
-		end
-		SC.BARS['HEALTH']['obj'].text:SetText(healthText)
-		SC.BARS['HEALTH']['obj']:SetStatusBarColor(rCol/255,gCol/255,bCol/255)
-	else
-		SC.BARS['HEALTH']['expire'] = 0
-		SC.BARS['HEALTH']['obj']:Hide()
+	if not self.ready then return end
+	local bar = SC.BARS.HEALTH
+	local health, maximum = UnitHealth("player") or 0, UnitHealthMax("player") or 0
+	if not SC.SET.display.HEALTH or maximum <= 0 or (SC.SET.healthHideCombat and not UnitAffectingCombat("player")) then
+		self:HideBar(bar)
+		return
 	end
+	local percent = math.min(100, health * 100 / maximum)
+	if bar.expire > 35 and percent <= 35 then
+		self:Sound("LowHealthUnder")
+	elseif bar.expire > 50 and percent <= 50 then
+		self:Sound("MidHealthUnder")
+	end
+	if not bar.obj:IsShown() then
+		bar.obj:Show()
+		self.layoutDirty = true
+	end
+	bar.expire = percent
+	local green = percent * 2.55
+	bar.obj:SetValue(percent)
+	bar.obj.text:SetText(SC.SET.healthValue and health or string.format("%.1f", percent))
+	bar.obj:SetStatusBarColor(math.min(210, math.max(50, 255 - green)) / 255, math.min(210, math.max(50, green)) / 255, 50/255)
 end
 
-function SliceCommander:PLAYER_REGEN_DISABLED()
-	SliceCommander:PlayerHealth()
+function SliceCommander:RefreshThreat()
+	self.threatDirty = true
 end
-
 
 function SliceCommander:TargetThreat()
-    local hexCol, rCol, gCol, bCol
-	if SC.SET.display.THREAT == false or (SC.SET.ThreatGroupOnly and GetNumRaidMembers() == 0 and GetNumPartyMembers() == 0) then
-		SC.BARS['THREAT']['expire'] = 0
-	else
-		local isTanking, status, threatpct, rawthreatpct, threatvalue = UnitDetailedThreatSituation("player", "target")
-		if rawthreatpct == nil then
-			SC.BARS['THREAT']['expire'] = 0
-		else
-			hexCol = rawthreatpct *(255/110)
-			rCol = hexCol-45
-			gCol = 255-hexCol+50
-			if isTanking == 1 then
-				rCol = 210
-				gCol = 50
-				rawthreatpct = 100
-			end
-			if rCol > 210 then
-				rCol = 210
-			end
-			if rCol < 50 then
-				rCol = 50
-			end
-			if gCol > 210 then
-				gCol = 210
-			end
-			if gCol < 50 then
-				gCol = 50
-			end
-			bCol = 50
-			SC.BARS['THREAT']['expire'] = rawthreatpct
-		end
+	local bar = SC.BARS.THREAT
+	if not SC.SET.display.THREAT or (SC.SET.ThreatGroupOnly and not IsInGroup()) or not UnitExists("target") then
+		self:HideBar(bar)
+		return
 	end
-	if SC.BARS['THREAT']['expire'] == 0 then
-		SC.BARS['THREAT']['obj']:Hide()
-	else
-		SC.BARS['THREAT']['obj']:SetValue(SC.BARS['THREAT']['expire'])
-		SC.BARS['THREAT']['obj'].text:SetText(string.format("%0.1f", SC.BARS['THREAT']['expire']))
-		SC.BARS['THREAT']['obj']:SetStatusBarColor(rCol/255,gCol/255,bCol/255)
-		SC.BARS['THREAT']['obj']:Show()
-		SliceCommander:ChangeAnchor()
+	local tanking, _, _, raw = UnitDetailedThreatSituation("player", "target")
+	if not raw or raw <= 0 then
+		self:HideBar(bar)
+		return
+	end
+	local red = raw * 255 / 110
+	if tanking == 1 or tanking == true then raw, red = 100, 255 end
+	bar.expire = raw
+	bar.obj:SetValue(raw)
+	bar.obj.text:SetFormattedText("%.1f", raw)
+	bar.obj:SetStatusBarColor(math.min(210, math.max(50, red - 45)) / 255, math.min(210, math.max(50, 305 - red)) / 255, 50/255)
+	if not bar.obj:IsShown() then
+		bar.obj:Show()
+		self.layoutDirty = true
 	end
 end
 
 function SliceCommander:SetPoisonTransparency(value)
-	VTimerEnergy:SetAlpha(value/100)
-	SC.OTHER['MH']['obj']:SetAlpha(value/100)
-	SC.OTHER['OH']['obj']:SetAlpha(value/100)
-	SC.OTHER['AS']['obj']:SetAlpha(value/100)
+	if not self.ready then return end
+	local opacity = value / 100
+	VTimerEnergy:SetAlpha(opacity)
+	SC.OTHER.MH.obj:SetAlpha(opacity)
+	SC.OTHER.OH.obj:SetAlpha(opacity)
+	SC.OTHER.AS.obj:SetAlpha(opacity)
+end
+
+function SliceCommander:RefreshPoisons()
+	self.poisonDirty = true
 end
 
 function SliceCommander:TestBF()
-	if SC.SET.display.BF then
-		local name = UnitAura("player", SC_SPELL_BF, nil, "PLAYER")
-		if name and not SC.OTHER['BF']['obj']:IsVisible() then
-			SC.OTHER['BF']['obj']:Show()
-		elseif not name and SC.OTHER['BF']['obj']:IsVisible() then
-			SC.OTHER['BF']['obj']:Hide()
-		end
-	else
-		SC.OTHER['BF']['obj']:Hide()
-	end
+	local icon = SC.OTHER.BF.obj
+	if SC.SET.display.BF and buffs[SC_SPELL_BF] then icon:Show() else icon:Hide() end
 end
 
 function SliceCommander:TestDPCP()
-	local name, _, _, count, _, _, _, isMine = UnitDebuff("target", SC_SPELL_DP, nil, "PLAYER")
-	if count == nil then
-		count = 0
+	local poison = debuffs[SC_SPELL_DP] or debuffs[2818]
+	local count = poison and poison.expires > SC.tNow and poison.count or 0
+	if self.poisonCount ~= count or self.colorCP ~= SC.SET.colorCP or self.comboTarget ~= SC.BARS.CP.target then
+		self.poisonCount, self.colorCP, self.comboTarget = count, SC.SET.colorCP, SC.BARS.CP.target
+		self:CPColor(poison, count, "player")
 	end
-	SliceCommander:CPColor(name, count, isMine)
 end
 
-function SliceCommander:Latency()
-	local _
-	SC.tNow = GetTime()
-	if (SC.SET.PadLatency) then
-		 _, _, SC.lag = GetNetStats()
-		SC.tNow = SC.tNow + (SC.lag*2/1000)
+function SliceCommander:Latency(now)
+	if not self.nextLatency or self.nextLatency <= now then
+		local _, _, home, world = GetNetStats()
+		SC.lag = math.max(0, world or home or 0)
+		self.nextLatency = now + 1
 	end
+	SC.tNow = now + (SC.SET.PadLatency and math.min(1, SC.lag * .002) or 0)
+end
+
+function SliceCommander:MaxEnergy()
+	local maximum = UnitPowerMax("player", SPELL_POWER_ENERGY)
+	return maximum and maximum > 0 and maximum or 100
 end
 
 function SliceCommander:Energy()
-	VTimerEnergy:SetValue(UnitMana("player"))
-	VTimerEnergy:SetMinMaxValues(0,UnitManaMax("player"))
-	VTimerEnergyTxt:SetText(VTimerEnergy:GetValue())
-
-	if SC.LastEnergy < SC.SET.Energy2 and UnitMana('player') >= SC.SET.Energy2 then
-		SliceCommander:Sound("EnergySound2")
-	elseif SC.LastEnergy < SC.SET.Energy1 and UnitMana('player') >= SC.SET.Energy1 then
-		SliceCommander:Sound("EnergySound1")
-	elseif SC.LastEnergy < SC.SET.Energy3 and UnitMana('player') >= SC.SET.Energy3 then
-		SliceCommander:Sound("EnergySound3")
+	local value, maximum = UnitPower("player", SPELL_POWER_ENERGY) or 0, self:MaxEnergy()
+	if self.energyMax ~= maximum then
+		self.energyMax = maximum
+		VTimerEnergy:SetMinMaxValues(0, maximum)
+		self:Config_OtherVars()
 	end
-	SC.LastEnergy = UnitMana('player')
-
-	if UnitManaMax("player") == UnitMana('player') and UnitAffectingCombat("player")~=1 then
-		if SC.SET.display.Poison == true
-		and SC.SET.PoisonTransparencyShow == true
-		and ((SC.OTHER['MH']['obj']:GetValue() ~= 0
-				and SC.OTHER['MH']['obj']:GetValue() ~= nil)
-			or (SC.OTHER['OH']['obj']:GetValue() ~= 0
-				and SC.OTHER['OH']['obj']:GetValue() ~= nil) ) then
-			SliceCommander:SetPoisonTransparency(SC.SET.FrameOpacity)
-		else
-			SliceCommander:SetPoisonTransparency(SC.SET.EnergyTrans)
+	VTimerEnergy:SetValue(value)
+	VTimerEnergyTxt:SetText(value)
+	local level, warning = 0
+	if SC.LastEnergy and value > SC.LastEnergy then
+		for i = 1, 3 do
+			local threshold = SC.SET["Energy" .. i]
+			if threshold > level and SC.LastEnergy < threshold and value >= threshold then
+				level, warning = threshold, "EnergySound" .. i
+			end
 		end
+	end
+	if warning then self:Sound(warning) end
+	SC.LastEnergy = value
+	if not SC.SET.IsLocked then
+		self:SetPoisonTransparency(100)
+	elseif value >= maximum and not UnitAffectingCombat("player") and not (SC.SET.PoisonTransparencyShow and self.hasPoison) then
+		self:SetPoisonTransparency(SC.SET.EnergyTrans)
 	else
-		SliceCommander:SetPoisonTransparency(SC.SET.FrameOpacity)
+		self:SetPoisonTransparency(SC.SET.FrameOpacity)
 	end
 end
 
 function SliceCommander:GCD()
-  	if not SC.OTHER['AS']['expire'] then return SC.OTHER['AS']['obj']:Hide() end
-
-	local val = (SC.OTHER['AS']['expire']-GetTime())
-	if val < 0 then
-		SC.OTHER['AS']['expire'] = nil
+	local bar = SC.OTHER.AS
+	local remaining = (bar.expire or 0) - GetTime()
+	if not SC.SET.displayGCD or remaining <= 0 then
+		bar.expire = nil
+		bar.obj:Hide()
 	else
-		SC.OTHER['AS']['obj']:SetValue(val)
+		bar.obj:SetValue(remaining)
 	end
 end
 
-function SliceCommander:OnUpdate()
-	SliceCommander:Energy()--Update energy value and play sound if necessary
-	SliceCommander:Latency()--Update timer reference and latency
+local effectKeys = {"GAR", "EA", "FE", "KS", "CS", "DP", "ENV", "AR", "SD"}
+local cooldownKeys = {"ToT", "ARCD", "FECD", "SDCD", "VAN", "CB"}
 
-	SliceCommander:GCD()--Update Poisons Bar
-	SliceCommander:PoisonBar()--Update Poisons Bar
-	SliceCommander:TargetThreat()--Update Threat Bar
-
-	SC.RUP_AlertPending = SliceCommander:UpdateBar(SC.BARS['RUP'], SC.SET.display.RUP, SC.soundRup, SC.RUP_AlertPending, 2, 2)--Update Rupture Bar
-	SC.SND_AlertPending = SliceCommander:UpdateBar(SC.BARS['SnD'], SC.SET.display.SnD, SC.soundSnd, SC.SND_AlertPending, false, 1)--Update SnD Bar
-	SliceCommander:UpdateBar(SC.BARS['GAR'], SC.SET.display.GAR, nil, nil, 3, 0)--Update Garrote Bar
-	SliceCommander:UpdateBar(SC.BARS['EA'], SC.SET.display.EA, nil, nil, false, 0)--Update Expose Armor Bar
-	SliceCommander:UpdateBar(SC.BARS['FE'], SC.SET.display.FE, nil, nil, false, 0)--Update Feint Bar
-	SliceCommander:UpdateBar(SC.BARS['KS'], SC.SET.display.KS, nil, nil, false, 0)--Update Kidney Shot Bar
-	SliceCommander:UpdateBar(SC.BARS['CS'], SC.SET.display.CS, nil, nil, false, 0)--Update Cheap Shot Bar
-	SliceCommander:UpdateBar(SC.BARS['DP'], SC.SET.display.DP, nil, nil, false, 0)--Update Deadly poison Bar
-	SliceCommander:UpdateBar(SC.BARS['ENV'], SC.SET.display.ENV, nil, nil, false, 0)--Update Envenom Bar
-	SliceCommander:UpdateBar(SC.BARS['AR'], SC.SET.display.AR, nil, nil, false, 3)--Update Adrenaline rush Bar
-	SliceCommander:UpdateBar(SC.BARS['SD'], SC.SET.display.SD, nil, nil, false, 0)--Update ShadowDance Bar
-	SliceCommander:AbilityCDBar(SC.BARS['ToT'], SC.SET.display.ToT)--Update ToT CD bar
-	SliceCommander:AbilityCDBar(SC.BARS['ARCD'], SC.SET.display.ARCD)--Update Adrenaline rush CD bar
-	SliceCommander:AbilityCDBar(SC.BARS['FECD'], SC.SET.display.FE)--Update Feint CD bar
-	SliceCommander:AbilityCDBar(SC.BARS['SDCD'], SC.SET.display.SDCD)--Update ShadowDance CD bar
-	SliceCommander:AbilityCDBar(SC.BARS['VAN'], SC.SET.display.VAN)--Update Vanish CD bar
-	SliceCommander:AbilityCDBar(SC.BARS['CB'], SC.SET.display.CB)--Update Vanish CD bar
-	SliceCommander:TestDPCP()--Update Combo point color
-	SliceCommander:TestBF()--Update BF bar display
+function SliceCommander:Refresh()
+	self.silent = true
+	self:UpdateHealthOptions()
+	self.nextPoll, self.nextAura, self.nextLatency = 0, 0, 0
+	self:RefreshHealth()
+	self:SetComboPts()
+	self:CheckGCD()
+	self.layoutDirty = true
+	self:OnUpdate(.1)
+	self.silent = nil
 end
 
---MAIN
-SLASH_RELOADUI1 = "/rl"
-SlashCmdList.RELOADUI = ReloadUI
+function SliceCommander:OnUpdate(elapsed)
+	if not self.ready then return end
+	self.elapsed = (self.elapsed or 0) + elapsed
+	if self.elapsed < .05 then return end
+	self.elapsed = 0
+	local now = GetTime()
+	self:Latency(now)
+	if now >= self.nextPoll then
+		self.nextPoll = now + .25
+		self.threatDirty, self.poisonDirty, self.cooldownDirty = true, true, true
+		self:SetComboPts()
+	end
+	if now >= self.nextAura then
+		self.nextAura = now + 1
+		self.playerDirty, self.targetDirty = true, true
+	end
+	if self.playerDirty then
+		scanAuras("player", "HELPFUL|PLAYER", buffs)
+		self.playerDirty, self.poisonDirty = false, true
+	end
+	if self.targetDirty then
+		scanAuras("target", "HARMFUL|PLAYER", debuffs)
+		self.targetDirty = false
+	end
+	if self.poisonDirty then self:PoisonBar() self.poisonDirty = false end
+	if self.threatDirty then self:TargetThreat() self.threatDirty = false end
+	self:Energy()
+	self:GCD()
+	self:UpdateBar("RUP", SC.soundRup)
+	self:UpdateBar("SnD", SC.soundSnd)
+	for _, key in ipairs(effectKeys) do self:UpdateBar(key) end
+	for _, key in ipairs(cooldownKeys) do
+		self:AbilityCDBar(SC.BARS[key], SC.SET.display[key == "FECD" and "FE" or key])
+	end
+	self.cooldownDirty, self.newTarget = false, false
+	self:TestDPCP()
+	self:TestBF()
+	if self.layoutDirty then self:ChangeAnchor() end
+end
+
+if not SlashCmdList.RELOADUI then
+	SLASH_RELOADUI1 = "/rl"
+	SlashCmdList.RELOADUI = ReloadUI
+end
 
 SLASH_SLICECOMMANDER1 = "/slicecommander"
 SLASH_SLICECOMMANDER2 = "/sc"
-SlashCmdList["SLICECOMMANDER"] = function(msg, editbox)
-	local command, rest = msg:match("^(%S*)%s*(.-)$")
+SlashCmdList.SLICECOMMANDER = function(msg)
+	local command, rest = strtrim(msg or ""):match("^(%S*)%s*(.-)$")
+	command = command:lower()
 	if command == "lock" or command == "unlock" then
-		SliceCommander:LockCkecked(not SC.SET.IsLocked)
-	elseif command == "eyefinity" and tonumber(rest) then
-		SC.SET.eyefinity = rest
-		ReloadUI()
-	elseif command == "tot" and tostring(rest) then
-		SC.SET.ToTTarget = rest
-		SliceCommander:CreateToTMacro()
-		print(L['Macro update'])
-	else
-		InterfaceOptionsFrame_OpenToCategory("SliceCommander")
+		SliceCommander:LockCkecked(command == "lock")
+	elseif command == "eyefinity" then
+		local value = tonumber(rest)
+		if value and value > 0 and value < math.huge then
+			SC.SET.eyefinity = value
+			if SliceCommander.ready then SliceCommander:UpdateScale() end
+		end
+	elseif command == "tot" then
+		if not SliceCommander:CreateToTMacro(rest) then print(L["Macro not updated"]) end
+	elseif not InCombatLockdown() then
+		InterfaceOptionsFrame_OpenToCategory(SliceCommander.optionsFrame or "SliceCommander")
 	end
 end
